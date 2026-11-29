@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.projection.MediaProjectionManager;
 import android.os.Bundle;
+import android.os.Build;
 import android.widget.*;
 public final class ProbeActivity extends Activity {
  private int uid;
@@ -24,11 +25,16 @@ public final class ProbeActivity extends Activity {
  if(pending)return;
  try {uid=getPackageManager().getApplicationInfo(pkg,0).uid;} catch(PackageManager.NameNotFoundException e){status.setText("Приложение не установлено");return;}
  pending=true;
- if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},10); else consent();
+ if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},10); else notificationConsent();
  }); l.addView(b);
+ }
+ private void notificationConsent(){
+ if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+ requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},12);
+ }else consent();
  }
  private void consent(){try{startActivityForResult(getSystemService(MediaProjectionManager.class).createScreenCaptureIntent(),11);}catch(RuntimeException e){pending=false;status.setText("Запрос захвата недоступен");}}
  @Override protected void onSaveInstanceState(Bundle b){b.putInt("uid",uid);b.putBoolean("pending",pending);super.onSaveInstanceState(b);}
- @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==10&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED&&uid>0)consent();else if(r==10){pending=false;status.setText("Нет разрешения на звук");}}
+ @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(r==10&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED&&uid>0)notificationConsent();else if(r==10){pending=false;status.setText("Нет разрешения на звук");}else if(r==12){if(pending&&uid>0&&g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED)consent();else{pending=false;status.setText("Для диагностики разрешите уведомления: в них результат и кнопка остановки.");}}}
  @Override protected void onActivityResult(int r,int c,Intent d){super.onActivityResult(r,c,d);if(r==11)pending=false;if(r==11&&c==RESULT_OK&&d!=null&&uid>0){try{startForegroundService(new Intent(this,ProbeService.class).putExtra("consent",d).putExtra("uid",uid));}catch(RuntimeException e){status.setText("Не удалось запустить захват");return;}status.setText("Откройте выбранное видео. Проверка длится 30 секунд. Результат — в уведомлении.");}else if(r==11)status.setText("Захват не разрешён");}
 }
