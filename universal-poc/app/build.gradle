@@ -4,14 +4,14 @@ android {
  namespace 'kz.translator.probe'
  compileSdk 35
  defaultConfig.ndk.abiFilters.addAll(["arm64-v8a", "x86_64"])
- defaultConfig { applicationId 'kz.translator.dialogue'; minSdk 29; targetSdk 35; versionCode 2; versionName '0.2.1-dialogue' }
+ defaultConfig { applicationId 'kz.translator.dialogue'; minSdk 29; targetSdk 35; versionCode 3; versionName '0.2.2-dialogue' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  sourceSets { main.java.srcDirs += ['../android-src','../src'] }
  sourceSets.main.assets.srcDir(rootProject.file("build/whisper/assets"))
 }
 
 dependencies {
- implementation "com.google.mediapipe:tasks-genai:0.10.27"
+ implementation "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
  implementation files(rootProject.file("build/whisper/sherpa.aar"))
  implementation "com.alphacephei:vosk-android:0.3.75"
  implementation "org.jetbrains.kotlin:kotlin-stdlib:2.1.20"

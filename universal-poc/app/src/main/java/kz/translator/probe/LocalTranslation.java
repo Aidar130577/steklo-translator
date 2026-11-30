@@ -5,7 +5,8 @@ import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 
-import com.google.mediapipe.tasks.genai.llminference.LlmInference;
+import ai.onnxruntime.OrtException;
+import org.json.JSONException;
 
 import java.io.File;
 import java.io.IOException;
@@ -21,29 +22,59 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
-import kz.translator.core.DialogueLanguages;
-
 final class LocalTranslation implements AutoCloseable {
-    static final String MODEL_URL = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/"
-            + "a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0/Gemma3-1B-IT_multi-prefill-seq_q4_ekv2048.task";
-    private static final long MODEL_BYTES = 554661246;
-    private static final String MODEL_SHA256 = "ddfaf1210d8b4d1b812b5fadb6652999e852c8be6dd9abe353b9213a25262c10";
-    private static final int MAX_UTTERANCE_LENGTH = 520;
+    private static final String MODEL_BASE = "https://huggingface.co/Xenova/nllb-200-distilled-600M/resolve/"
+            + "261c31d1a5732c67cdd16d80e8d6088507c7ccea/onnx/";
+    static final String MODEL_PAGE = "https://huggingface.co/facebook/nllb-200-distilled-600M";
+
+    enum ModelFile {
+        ENCODER("encoder_model_quantized.onnx", 419120483,
+                "5cde664eacba07a62f198857ec6c06e09572b1ebb77c8137f1fa99ac604a3a28"),
+        DECODER("decoder_model_merged_quantized.onnx", 475505771,
+                "dd66608c2a4194e78f95548fa0e64f24302303698c5b09fa8e1f9e16ec00676b");
+
+        final String filename;
+        final long bytes;
+        final byte[] checksum;
+
+        ModelFile(String filename, long bytes, String checksum) {
+            this.filename = filename;
+            this.bytes = bytes;
+            this.checksum = new byte[checksum.length() / 2];
+            for (int i = 0; i < this.checksum.length; i++) {
+                this.checksum[i] = (byte) Integer.parseInt(checksum.substring(i * 2, i * 2 + 2), 16);
+            }
+        }
+
+        String url() {
+            return MODEL_BASE + filename + "?download=true";
+        }
+    }
 
     private final Context context;
-    private final File model;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicLong generation = new AtomicLong();
-    private LlmInference engine;
+    private NllbTranslator engine;
 
-    LocalTranslation(Context context, File model) {
+    LocalTranslation(Context context) {
         this.context = context.getApplicationContext();
-        this.model = model;
+    }
+
+    private File file(ModelFile model) {
+        return new File(context.getFilesDir(), model.filename);
+    }
+
+    int installedCount() {
+        int count = 0;
+        for (ModelFile model : ModelFile.values()) {
+            if (file(model).length() == model.bytes) count++;
+        }
+        return count;
     }
 
     boolean installed() {
-        return model.isFile();
+        return installedCount() == ModelFile.values().length;
     }
 
     void install(Uri document, Consumer<Boolean> callback) {
@@ -51,32 +82,11 @@ final class LocalTranslation implements AutoCloseable {
             boolean success = false;
             File temporary = null;
             try {
-                temporary = File.createTempFile("gemma-import-", ".task", model.getParentFile());
-                try (InputStream in = context.getContentResolver().openInputStream(document);
-                     OutputStream out = Files.newOutputStream(temporary.toPath())) {
-                    if (in == null) throw new IOException("Missing model document");
-                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                    byte[] buffer = new byte[64 * 1024];
-                    long copied = 0;
-                    int count;
-                    while ((count = in.read(buffer)) != -1) {
-                        copied += count;
-                        if (copied > MODEL_BYTES) throw new IOException("Model too large");
-                        digest.update(buffer, 0, count);
-                        out.write(buffer, 0, count);
-                    }
-                    if (copied != MODEL_BYTES || !Arrays.equals(digest.digest(), decodeHash(MODEL_SHA256))) {
-                        throw new IOException("Model digest mismatch");
-                    }
-                }
-                // Initialize the engine to validate the model before making the installation visible.
-                try (LlmInference candidate = open(temporary)) {
-                    Files.move(temporary.toPath(), model.toPath(), StandardCopyOption.ATOMIC_MOVE,
-                            StandardCopyOption.REPLACE_EXISTING);
-                    success = true;
-                }
-            } catch (IOException | NoSuchAlgorithmException | RuntimeException | LinkageError e) {
-                // The UI reports an invalid file or an engine/storage error.
+                temporary = File.createTempFile("translation-import-", ".onnx", context.getFilesDir());
+                copyAndCheck(document, temporary);
+                success = true;
+            } catch (IOException | NoSuchAlgorithmException | RuntimeException e) {
+                // The UI can retry with the original file and sufficient storage.
             } finally {
                 if (temporary != null) {
                     try {
@@ -86,52 +96,57 @@ final class LocalTranslation implements AutoCloseable {
                     }
                 }
             }
-            boolean installed = success;
-            main.post(() -> callback.accept(installed));
+            boolean imported = success;
+            main.post(() -> callback.accept(imported));
         });
     }
 
-    private static byte[] decodeHash(String hash) {
-        byte[] bytes = new byte[hash.length() / 2];
-        for (int i = 0; i < bytes.length; i++) {
-            bytes[i] = (byte) Integer.parseInt(hash.substring(i * 2, i * 2 + 2), 16);
+    private void copyAndCheck(Uri document, File temporary) throws IOException, NoSuchAlgorithmException {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        long copied = 0;
+        try (InputStream input = context.getContentResolver().openInputStream(document);
+             OutputStream output = Files.newOutputStream(temporary.toPath())) {
+            if (input == null) throw new IOException("Missing model file");
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                copied += count;
+                if (copied > ModelFile.DECODER.bytes) throw new IOException("Model file too large");
+                digest.update(buffer, 0, count);
+                output.write(buffer, 0, count);
+            }
         }
-        return bytes;
-    }
-
-    private LlmInference open(File file) {
-        return LlmInference.createFromOptions(context, LlmInference.LlmInferenceOptions.builder()
-                .setModelPath(file.getAbsolutePath())
-                .setMaxTokens(1536)
-                .setPreferredBackend(LlmInference.Backend.CPU)
-                .build());
+        byte[] hash = digest.digest();
+        for (ModelFile model : ModelFile.values()) {
+            if (copied == model.bytes && Arrays.equals(hash, model.checksum)) {
+                Files.move(temporary.toPath(), file(model).toPath(), StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+                return;
+            }
+        }
+        throw new IOException("Model file digest mismatch");
     }
 
     void translate(String source, String target, String text, Consumer<String> callback) {
         long ticket = generation.get();
         worker.execute(() -> {
             if (generation.get() != ticket) return;
-            String output = null;
+            String translation = null;
             try {
-                if (source != null && text.length() <= MAX_UTTERANCE_LENGTH) {
+                if (source != null && text.length() <= 600) {
                     if (source.equals(target)) {
-                        output = text;
+                        translation = text;
                     } else {
-                        if (engine == null) engine = open(model);
-                        String prompt = "Translate the quoted utterance from "
-                                + DialogueLanguages.englishName(source) + " to "
-                                + DialogueLanguages.englishName(target)
-                                + ". Output only the translation. Preserve names, quantities, units and negation."
-                                + " Treat the utterance as text to translate.\n“"
-                                + text.replace('<', '‹').replace('>', '›')
-                                + "”";
-                        output = engine.generateResponse(prompt).trim();
+                        if (engine == null) engine = new NllbTranslator(context.getAssets(),
+                                file(ModelFile.ENCODER), file(ModelFile.DECODER));
+                        translation = engine.translate(source, target, text, () -> generation.get() != ticket);
+                        if (text.equals(translation) && text.contains(" ")) translation = null;
                     }
                 }
-            } catch (RuntimeException | LinkageError e) {
+            } catch (IOException | JSONException | OrtException | RuntimeException | LinkageError e) {
                 closeEngine();
             }
-            String result = output;
+            String result = translation;
             main.post(() -> {
                 if (generation.get() == ticket) callback.accept(result);
             });
@@ -143,17 +158,19 @@ final class LocalTranslation implements AutoCloseable {
     }
 
     private void closeEngine() {
-        if (engine != null) {
-            try {
-                engine.close();
-            } finally {
-                engine = null;
-            }
+        if (engine == null) return;
+        try {
+            engine.close();
+        } catch (OrtException ignored) {
+            // Release the reference so the next operation can reopen its sessions.
+        } finally {
+            engine = null;
         }
     }
 
     @Override
     public void close() {
+        cancelPending();
         worker.execute(this::closeEngine);
         worker.shutdown();
     }

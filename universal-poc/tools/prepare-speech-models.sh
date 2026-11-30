@@ -11,6 +11,9 @@ curl --fail --silent --show-error --location --retry 3 \
   https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.tar.bz2 \
   -o "$scratch/whisper.tar.bz2"
 curl --fail --silent --show-error --location --retry 3 \
+  https://huggingface.co/Xenova/nllb-200-distilled-600M/resolve/261c31d1a5732c67cdd16d80e8d6088507c7ccea/tokenizer.json \
+  -o "$scratch/nllb-tokenizer.json"
+curl --fail --silent --show-error --location --retry 3 \
   https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$scratch/vosk-ru.zip"
 curl --fail --silent --show-error --location --retry 3 \
   https://alphacephei.com/vosk/models/vosk-model-small-kz-0.42.zip -o "$scratch/vosk-kz.zip"
@@ -21,6 +24,7 @@ curl --fail --silent --show-error --location --retry 3 \
 911b2083efd7c0dca2ac3b358b75222660dc09fb716d64fbfc417ba6c99ff3de  whisper.tar.bz2
 b6d6bfe6195c866805bd18b1f56723e4d2ba4866e81df1481006d0c5704fda4f  vosk-kz.zip
 961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  vosk-ru.zip
+8ac789ad7dabea44d41537822d48c516ba358374c51813e2cba78c006e150c94  nllb-tokenizer.json
 SUMS
 )
 output=build/whisper
@@ -40,3 +44,10 @@ curl --fail --silent --show-error --location --retry 3 \
   https://raw.githubusercontent.com/alphacep/vosk-api/master/COPYING -o "$output/assets/vosk-LICENSE.txt"
 unzip -q -o "$scratch/vosk-ru.zip" -d "$output/assets"
 printf '%s\n' 'vosk-model-small-ru-0.22' > "$output/assets/vosk-model-small-ru-0.22/uuid"
+mv "$scratch/nllb-tokenizer.json" "$output/assets/nllb-tokenizer.json"
+cat > "$output/assets/nllb-NOTICE.txt" <<'NOTICE'
+NLLB-200 distilled 600M, Meta AI.
+Tokenizer from the quantized Xenova conversion:
+https://huggingface.co/Xenova/nllb-200-distilled-600M/tree/261c31d1a5732c67cdd16d80e8d6088507c7ccea
+CC BY-NC 4.0: https://creativecommons.org/licenses/by-nc/4.0/
+NOTICE

@@ -26,16 +26,6 @@ public final class DialogueLanguages {
         };
     }
 
-    public static String englishName(String language) {
-        return switch (language) {
-            case "ru" -> "Russian";
-            case "zh" -> "Simplified Mandarin Chinese";
-            case "en" -> "English";
-            case "kk" -> "Kazakh (Cyrillic)";
-            default -> throw new IllegalArgumentException("Unsupported language");
-        };
-    }
-
     private static String normalize(String text) {
         return text.trim().toLowerCase(Locale.ROOT).replaceAll("[.!?…]+$", "").trim()
                 .replaceAll("\\s+", " ");

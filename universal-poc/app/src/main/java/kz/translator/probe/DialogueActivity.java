@@ -17,7 +17,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
-import java.io.File;
 
 import kz.translator.core.DialogueLanguages;
 import kz.translator.core.DialoguePipeline;
@@ -64,7 +63,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     public void onCreate(Bundle saved) {
         super.onCreate(saved);
         speech = new LocalSpeech(this);
-        translation = new LocalTranslation(this, new File(getFilesDir(), "gemma3-1b-it.task"));
+        translation = new LocalTranslation(this);
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -91,8 +90,8 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         repeat = addButton(panel, "Повторить перевод", this::repeatTranslation);
         addButton(panel, "Офлайн-голоса", this::showVoiceSetup);
         updateTurnControls(false);
-        model = addButton(panel, "Выбрать скачанный файл модели", this::pickModel);
-        download = addButton(panel, "Скачать модель (555 МБ)", this::showModelDownload);
+        model = addButton(panel, "Установить файл модели", this::pickModel);
+        download = addButton(panel, "Скачать модель перевода", this::showModelDownload);
         transcript = new TextView(this);
         transcript.setTextSize(19);
         panel.addView(transcript);
@@ -174,17 +173,21 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         start.setEnabled(installed && !importing);
         manualLanguage.setVisibility(installed ? View.VISIBLE : View.GONE);
         manualLanguage.setEnabled(!importing);
-        status.setText(installed ? "Начните разговор и назовите язык по-русски."
-                : "Скачайте модель один раз и выберите файл .task. Затем перевод работает на телефоне.");
+        if (installed) status.setText("Начните разговор и назовите язык по-русски.");
+        else status.setText(translation.installedCount() == 0
+                ? "Скачайте и установите два файла модели. Затем перевод работает офлайн."
+                : "Один файл модели установлен. Установите оставшийся файл.");
     }
 
     private void showModelDownload() {
         new android.app.AlertDialog.Builder(this)
-                .setMessage("Для скачивания модели войдите в бесплатный аккаунт Hugging Face и примите условия Gemma. Затем скачайте файл и выберите его в приложении.")
-                .setNeutralButton("Страница модели", (dialog, which) ->
-                        openLink("https://huggingface.co/litert-community/Gemma3-1B-IT"))
-                .setPositiveButton("Скачать файл", (dialog, which) -> openLink(LocalTranslation.MODEL_URL))
-                .setNegativeButton(android.R.string.cancel, null)
+                .setTitle("Файлы модели NLLB")
+                .setMessage("Для некоммерческих испытаний по лицензии CC BY-NC 4.0. Скачайте оба файла и установите их по очереди.")
+                .setNeutralButton("Лицензия", (dialog, which) -> openLink(LocalTranslation.MODEL_PAGE))
+                .setPositiveButton("Декодировщик (476 МБ)", (dialog, which) ->
+                        openLink(LocalTranslation.ModelFile.DECODER.url()))
+                .setNegativeButton("Кодировщик (419 МБ)", (dialog, which) ->
+                        openLink(LocalTranslation.ModelFile.ENCODER.url()))
                 .show();
     }
 
