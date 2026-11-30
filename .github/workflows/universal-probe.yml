@@ -40,6 +40,8 @@ jobs:
           fi
           test -x "$manager"
           "$manager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Prepare local Whisper runtime and weights
+        run: bash tools/prepare-whisper.sh
       - name: Build diagnostic APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify signature and record provenance

@@ -13,6 +13,9 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -20,7 +23,10 @@ import java.util.function.Consumer;
 import kz.translator.core.DialogueLanguages;
 
 final class LocalTranslation implements AutoCloseable {
-    private static final long MAX_MODEL_BYTES = 2L * 1024 * 1024 * 1024;
+    static final String MODEL_URL = "https://huggingface.co/litert-community/Gemma3-1B-IT/resolve/"
+            + "a9bd85643f05cdb1e5cd5af7ba4e74b0e8210ca0/Gemma3-1B-IT_multi-prefill-seq_q4_ekv2048.task";
+    private static final long MODEL_BYTES = 554661246;
+    private static final String MODEL_SHA256 = "ddfaf1210d8b4d1b812b5fadb6652999e852c8be6dd9abe353b9213a25262c10";
     private static final int MAX_UTTERANCE_LENGTH = 520;
 
     private final Context context;
@@ -47,13 +53,18 @@ final class LocalTranslation implements AutoCloseable {
                 try (InputStream in = context.getContentResolver().openInputStream(document);
                      OutputStream out = Files.newOutputStream(temporary.toPath())) {
                     if (in == null) throw new IOException("Missing model document");
+                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
                     byte[] buffer = new byte[64 * 1024];
                     long copied = 0;
                     int count;
                     while ((count = in.read(buffer)) != -1) {
                         copied += count;
-                        if (copied > MAX_MODEL_BYTES) throw new IOException("Model too large");
+                        if (copied > MODEL_BYTES) throw new IOException("Model too large");
+                        digest.update(buffer, 0, count);
                         out.write(buffer, 0, count);
+                    }
+                    if (copied != MODEL_BYTES || !Arrays.equals(digest.digest(), decodeHash(MODEL_SHA256))) {
+                        throw new IOException("Model digest mismatch");
                     }
                 }
                 // Initialize the engine to validate the model before making the installation visible.
@@ -62,7 +73,7 @@ final class LocalTranslation implements AutoCloseable {
                             StandardCopyOption.REPLACE_EXISTING);
                     success = true;
                 }
-            } catch (IOException | RuntimeException | LinkageError e) {
+            } catch (IOException | NoSuchAlgorithmException | RuntimeException | LinkageError e) {
                 // The UI reports an invalid file or an engine/storage error.
             } finally {
                 if (temporary != null) {
@@ -76,6 +87,14 @@ final class LocalTranslation implements AutoCloseable {
             boolean installed = success;
             main.post(() -> callback.accept(installed));
         });
+    }
+
+    private static byte[] decodeHash(String hash) {
+        byte[] bytes = new byte[hash.length() / 2];
+        for (int i = 0; i < bytes.length; i++) {
+            bytes[i] = (byte) Integer.parseInt(hash.substring(i * 2, i * 2 + 2), 16);
+        }
+        return bytes;
     }
 
     private LlmInference open(File file) {

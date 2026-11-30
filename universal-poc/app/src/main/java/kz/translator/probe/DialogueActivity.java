@@ -5,13 +5,9 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.RecognitionListener;
-import android.speech.RecognizerIntent;
-import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
@@ -22,10 +18,6 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.File;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
-import java.util.function.Consumer;
 
 import kz.translator.core.DialogueLanguages;
 import kz.translator.core.DialoguePipeline;
@@ -40,8 +32,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
 
     private LocalTranslation translation;
     private TextToSpeech tts;
-    private SpeechRecognizer recognizer;
-    private Runnable recognitionTimeout;
+    private LocalSpeech speech;
     private Runnable speechTimeout;
     private Runnable speechDone;
     private String utterance;
@@ -51,15 +42,16 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private boolean visible;
     private boolean destroyed;
     private String detectedLanguage;
-    private String target;
     private TextView status;
     private TextView transcript;
     private Button start;
     private Button model;
+    private Button download;
 
     @Override
     public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        speech = new LocalSpeech(this);
         translation = new LocalTranslation(this, new File(getFilesDir(), "gemma3-1b-it.task"));
 
         LinearLayout panel = new LinearLayout(this);
@@ -75,7 +67,8 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
             transcript.setText("");
             status.setText("Разговор остановлен.");
         });
-        model = addButton(panel, "Установить модель перевода", this::pickModel);
+        model = addButton(panel, "Выбрать скачанный файл модели", this::pickModel);
+        download = addButton(panel, "Скачать модель (555 МБ)", () -> openLink(LocalTranslation.MODEL_URL));
         transcript = new TextView(this);
         transcript.setTextSize(19);
         panel.addView(transcript);
@@ -103,14 +96,24 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         boolean installed = translation.installed();
         model.setVisibility(installed ? View.GONE : View.VISIBLE);
         model.setEnabled(!importing);
+        download.setVisibility(installed ? View.GONE : View.VISIBLE);
+        download.setEnabled(!importing);
         start.setEnabled(installed && !importing);
         status.setText(installed ? "Начните разговор и назовите язык по-русски."
-                : "Выберите файл Gemma 3 1B IT (.task) для локального перевода.");
+                : "Скачайте модель один раз и выберите файл .task. Затем перевод работает на телефоне.");
+    }
+
+    private void openLink(String link) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)));
+        } catch (android.content.ActivityNotFoundException e) {
+            status.setText("На устройстве нет браузера для скачивания.");
+        }
     }
 
     private void pickModel() {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream");
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
         try {
             startActivityForResult(intent, MODEL);
         } catch (android.content.ActivityNotFoundException e) {
@@ -156,20 +159,13 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         destroyed = true;
         pipeline.stop();
         if (tts != null) tts.shutdown();
+        speech.close();
         translation.close();
         main.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
 
     private void requestStart() {
-        if (Build.VERSION.SDK_INT < 34) {
-            status.setText("Для автоматического определения языка речи требуется Android 14 или новее.");
-            return;
-        }
-        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            status.setText("Локальное распознавание речи недоступно. Установите системные офлайн-пакеты.");
-            return;
-        }
         if (localVoice("ru") == null) {
             status.setText("Установите русский офлайн-голос в настройках синтеза речи.");
             return;
@@ -190,13 +186,14 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     }
 
     private void selectTarget() {
-        if (!visible || Build.VERSION.SDK_INT < 34) return;
+        if (!visible) return;
         pipeline.stop();
         transcript.setText("");
         status.setText("Скажите: «Переводи на китайский», «на английский» или «на казахский».");
-        play("На какой язык переводить?", "ru", () -> recognize(false, choice -> {
+        play("На какой язык переводить?", "ru", () -> speech.listen(choice -> {
             stopListening();
-            String selected = choice == null ? null : DialogueLanguages.targetCommand(choice, true);
+            String selected = choice == null || !"ru".equals(choice.language())
+                    ? null : DialogueLanguages.targetCommand(choice.text(), true);
             if (selected == null) {
                 status.setText("Язык не распознан. Нажмите «Начать разговор» и повторите.");
             } else if (localVoice(selected) == null) {
@@ -211,91 +208,22 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     }
 
     private void begin(String selected) {
-        target = selected;
         status.setText(DialogueLanguages.name(selected));
         play(DialogueLanguages.name(selected), "ru", () -> pipeline.start(selected));
     }
 
-    @android.annotation.TargetApi(34)
-    private void recognize(boolean auto, Consumer<String> result, Runnable failure) {
-        stopListening();
-        if (!visible) return;
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            main.post(failure);
-            return;
-        }
-        Intent request = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        request.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        request.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true);
-        request.putExtra(RecognizerIntent.EXTRA_LANGUAGE, auto ? DialogueLanguages.locale(target) : "ru-RU");
-        request.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
-        ArrayList<String> languages = new ArrayList<>(List.of("ru-RU", "zh-CN", "en-US", "kk-KZ"));
-        if (auto) {
-            request.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true);
-            request.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES, languages);
-            request.putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_SWITCH,
-                    RecognizerIntent.LANGUAGE_SWITCH_BALANCED);
-            request.putStringArrayListExtra(RecognizerIntent.EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES, languages);
-        }
-        detectedLanguage = null;
-        try {
-            SpeechRecognizer current = SpeechRecognizer.createOnDeviceSpeechRecognizer(this);
-            recognizer = current;
-            current.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle params) {}
-                @Override public void onBeginningOfSpeech() {}
-                @Override public void onRmsChanged(float rms) {}
-                @Override public void onBufferReceived(byte[] buffer) {}
-                @Override public void onEndOfSpeech() {}
-                @Override public void onPartialResults(Bundle params) {}
-                @Override public void onEvent(int type, Bundle params) {}
-
-                @Override public void onLanguageDetection(Bundle data) {
-                    if (recognizer != current || !auto) return;
-                    int confidence = data.getInt(SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL);
-                    if (confidence < SpeechRecognizer.LANGUAGE_DETECTION_CONFIDENCE_LEVEL_CONFIDENT) return;
-                    String language = DialogueLanguages.fromTag(data.getString(SpeechRecognizer.DETECTED_LANGUAGE));
-                    int switched = data.getInt(SpeechRecognizer.LANGUAGE_SWITCH_RESULT);
-                    if (switched == SpeechRecognizer.LANGUAGE_SWITCH_RESULT_SUCCEEDED
-                            || (target.equals(language) && switched == SpeechRecognizer.LANGUAGE_SWITCH_RESULT_NOT_ATTEMPTED)) {
-                        detectedLanguage = language;
-                    } else {
-                        detectedLanguage = null;
-                    }
-                }
-
-                @Override public void onError(int code) {
-                    if (recognizer != current) return;
-                    if (code == SpeechRecognizer.ERROR_NO_MATCH || code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
-                        result.accept(null);
-                    } else {
-                        failure.run();
-                    }
-                }
-
-                @Override public void onResults(Bundle data) {
-                    if (recognizer != current) return;
-                    ArrayList<String> matches = data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    result.accept(matches == null || matches.isEmpty() ? null : matches.get(0));
-                }
-            });
-            recognitionTimeout = () -> {
-                if (recognizer == current) failure.run();
-            };
-            main.postDelayed(recognitionTimeout, 45000);
-            current.startListening(request);
-        } catch (RuntimeException e) {
-            stopListening();
-            main.post(failure);
-        }
-    }
-
     @Override
     public void listen(long token, String sourceHint) {
-        if (Build.VERSION.SDK_INT < 34) throw new IllegalStateException();
         boolean peer = "auto".equals(sourceHint);
         status.setText(peer ? "Слушаю собеседника…" : "Говорите по-русски…");
-        recognize(peer, text -> {
+        speech.listen(result -> {
+            String text = result == null ? null : result.text();
+            detectedLanguage = result == null ? null : result.language();
+            if (!peer && text != null && !"ru".equals(detectedLanguage)) {
+                pipeline.listenFailed(token);
+                status.setText("На своей очереди говорите по-русски.");
+                return;
+            }
             if (!peer && text != null) {
                 if (DialogueLanguages.stopCommand(text)) {
                     pipeline.stop();
@@ -330,17 +258,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
 
     @Override
     public void stopListening() {
-        if (recognitionTimeout != null) main.removeCallbacks(recognitionTimeout);
-        recognitionTimeout = null;
-        SpeechRecognizer current = recognizer;
-        recognizer = null;
-        if (current != null) {
-            try {
-                current.cancel();
-            } finally {
-                current.destroy();
-            }
-        }
+        speech.stop();
     }
 
     @Override
@@ -366,8 +284,8 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         var voices = tts.getVoices();
         if (voices == null) return null;
         return voices.stream()
-                .filter(v -> !v.isNetworkConnectionRequired() && language.equals(v.getLocale().getLanguage()))
-                .filter(v -> !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED))
+                .filter(v -> !v.isNetworkConnectionRequired() && language.equals(DialogueLanguages.fromTag(v.getLocale().toLanguageTag())))
+                .filter(v -> !(v.getFeatures() != null && v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)))
                 .min(java.util.Comparator.<Voice>comparingInt(Voice::getQuality).reversed()
                         .thenComparingInt(Voice::getLatency).thenComparing(Voice::getName))
                 .orElse(null);
@@ -430,7 +348,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     @Override
     public void error(String code) {
         status.setText(switch (code) {
-            case "LISTEN_FAILURE" -> "Локальное распознавание недоступно. Проверьте установленные языки речи.";
+            case "LISTEN_FAILURE" -> "Локальное распознавание недоступно. Проверьте разрешение на микрофон и повторите.";
             case "TRANSLATION_FAILURE" -> "Модель не смогла перевести фразу. Попробуйте более короткую реплику.";
             case "SPEECH_FAILURE" -> "Офлайн-озвучка недоступна. Проверьте голос в системных настройках.";
             default -> "Разговор прерван. Нажмите «Начать разговор», чтобы повторить.";

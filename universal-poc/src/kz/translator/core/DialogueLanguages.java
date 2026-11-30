@@ -9,7 +9,7 @@ public final class DialogueLanguages {
         if (tag == null) return null;
         return switch (Locale.forLanguageTag(tag).getLanguage()) {
             case "ru" -> "ru";
-            case "zh" -> "zh";
+            case "zh", "cmn" -> "zh";
             case "en" -> "en";
             case "kk" -> "kk";
             default -> null;
