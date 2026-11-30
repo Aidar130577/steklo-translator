@@ -43,3 +43,47 @@ tree="$("$adb" shell cat /sdcard/translator.xml)"
 for label in 'Голосовой перевод' 'Видеоперевод' 'Перевод экрана'; do
   [[ "${tree,,}" == *"${label,,}"* ]]
 done
+
+snapshot() {
+  "$adb" shell uiautomator dump /sdcard/translator.xml >/dev/null
+  "$adb" shell cat /sdcard/translator.xml
+}
+
+tap_label() {
+  local coordinates
+  coordinates="$(snapshot | python3 -c '
+import re
+import sys
+import xml.etree.ElementTree as ET
+label = sys.argv[1].casefold()
+for node in ET.parse(sys.stdin).iter("node"):
+    if node.get("text", "").casefold() == label:
+        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds", "")))
+        print((x1+x2)//2, (y1+y2)//2)
+        break
+else:
+    sys.exit("UI label missing: " + label)
+' "$1")"
+  read -r x y <<< "$coordinates"
+  "$adb" shell input tap "$x" "$y"
+}
+
+assert_label() {
+  local current
+  current="$(snapshot)"
+  [[ "${current,,}" == *"${1,,}"* ]]
+}
+
+tap_label 'Видеоперевод'
+assert_label 'Только диагностика звука'
+assert_label 'Русский голос'
+"$adb" shell input keyevent 4
+tap_label 'Перевод экрана'
+assert_label 'Pinduoduo'
+"$adb" shell input keyevent 4
+tap_label 'Голосовой перевод'
+assert_label 'Скачать модель перевода'
+"$adb" shell input swipe 250 650 250 200 400
+tap_label 'Личный словарь'
+assert_label 'Сохранить'
+echo 'PASS: video, screen setup, voice setup and personal dictionary views'

@@ -12,6 +12,7 @@ android {
 }
 
 dependencies {
+ implementation "com.google.mlkit:text-recognition-chinese:16.0.1"
  implementation "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
  implementation files(rootProject.file("build/whisper/sherpa.aar"))
  implementation "com.alphacephei:vosk-android:0.3.75"

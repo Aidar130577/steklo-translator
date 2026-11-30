@@ -56,7 +56,10 @@ final class LocalTranslation implements AutoCloseable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicLong generation = new AtomicLong();
-    private NllbTranslator engine;
+    private static final Object ENGINE_LOCK = new Object();
+    private static NllbTranslator sharedEngine;
+    private static int engineClients;
+    private boolean usesEngine;
 
     LocalTranslation(Context context) {
         this.context = context.getApplicationContext();
@@ -146,14 +149,12 @@ final class LocalTranslation implements AutoCloseable {
                     } else if (source.equals(target)) {
                         translation = text;
                     } else {
-                        if (engine == null) engine = new NllbTranslator(context.getAssets(),
-                                file(ModelFile.ENCODER), file(ModelFile.DECODER));
-                        translation = engine.translate(source, target, text, () -> generation.get() != ticket);
+                        translation = translateWithEngine(source, target, text, ticket);
                         if (text.equals(translation) && text.contains(" ")) translation = null;
                     }
                 }
             } catch (IOException | JSONException | OrtException | RuntimeException | LinkageError e) {
-                closeEngine();
+                releaseEngine();
             }
             String result = translation;
             main.post(() -> {
@@ -166,26 +167,46 @@ final class LocalTranslation implements AutoCloseable {
         generation.incrementAndGet();
     }
 
-    void releaseMemory() {
-        cancelPending();
-        worker.execute(this::closeEngine);
+    private String translateWithEngine(String source, String target, String text, long ticket)
+            throws IOException, JSONException, OrtException {
+        synchronized (ENGINE_LOCK) {
+            if (generation.get() != ticket) return null;
+            if (sharedEngine == null) {
+                sharedEngine = new NllbTranslator(context.getAssets(),
+                        file(ModelFile.ENCODER), file(ModelFile.DECODER));
+            }
+            if (!usesEngine) {
+                usesEngine = true;
+                engineClients++;
+            }
+            return sharedEngine.translate(source, target, text, () -> generation.get() != ticket);
+        }
     }
 
-    private void closeEngine() {
-        if (engine == null) return;
-        try {
-            engine.close();
-        } catch (OrtException ignored) {
-            // Release the reference so the next operation can reopen its sessions.
-        } finally {
-            engine = null;
+    void releaseMemory() {
+        cancelPending();
+        worker.execute(this::releaseEngine);
+    }
+
+    private void releaseEngine() {
+        synchronized (ENGINE_LOCK) {
+            if (!usesEngine) return;
+            usesEngine = false;
+            if (--engineClients != 0 || sharedEngine == null) return;
+            try {
+                sharedEngine.close();
+            } catch (OrtException ignored) {
+                // The next client can reopen its sessions.
+            } finally {
+                sharedEngine = null;
+            }
         }
     }
 
     @Override
     public void close() {
         cancelPending();
-        worker.execute(this::closeEngine);
+        worker.execute(this::releaseEngine);
         worker.shutdown();
     }
 }
