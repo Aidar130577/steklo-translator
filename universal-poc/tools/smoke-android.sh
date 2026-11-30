@@ -9,7 +9,9 @@ fi
 image='system-images;android-34;default;x86_64'
 "$manager" --sdk_root="$sdk" 'emulator' 'platform-tools' "$image"
 sudo chmod a+rw /dev/kvm
-printf 'no\n' | "$(dirname "$manager")/avdmanager" create avd -n translator_ci -k "$image" --force
+export ANDROID_AVD_HOME="$(mktemp -d)"
+printf 'no\n' | "$(dirname "$manager")/avdmanager" create avd -n translator_ci -k "$image" -p "$ANDROID_AVD_HOME/translator_ci.avd" --force
+test -f "$ANDROID_AVD_HOME/translator_ci.ini"
 emulator_log="$(mktemp)"
 "$sdk/emulator/emulator" -avd translator_ci -no-window -no-audio -no-snapshot -no-boot-anim \
   -gpu swiftshader_indirect > "$emulator_log" 2>&1 &
@@ -23,10 +25,12 @@ cleanup() {
     "$adb" logcat -d -s AndroidRuntime:E || true
   fi
   rm -f "$emulator_log"
+  rm -rf "$ANDROID_AVD_HOME"
 }
 trap cleanup EXIT
-timeout 180 "$adb" wait-for-device
+"$adb" start-server
 for attempt in {1..90}; do
+  kill -0 "$emulator_pid" || exit 1
   [[ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] && break
   sleep 2
 done

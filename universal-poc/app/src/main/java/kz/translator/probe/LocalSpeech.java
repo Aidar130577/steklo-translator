@@ -34,7 +34,8 @@ final class LocalSpeech implements AutoCloseable {
     private static final int RATE = 16000;
     private static final int FRAME = RATE / 50;
     private static final int PRE_ROLL = 12 * FRAME;
-    private static final int MAX_SAMPLES = RATE * 15;
+    private static final int MAX_PHRASE_MS = 25000;
+    private static final int MAX_SAMPLES = RATE * MAX_PHRASE_MS / 1000;
     private static final int END_SILENCE = RATE;
     private static final int MIN_VOICE = RATE / 5;
 
@@ -116,8 +117,10 @@ final class LocalSpeech implements AutoCloseable {
 
     private Utterance transcribeKazakh(float[] audio) throws IOException, JSONException {
         if (kazakh == null) {
-            String path = StorageService.sync(context, KAZAKH_MODEL, "speech-models");
-            kazakh = new Model(path);
+            synchronized (LocalSpeech.class) {
+                String path = StorageService.sync(context, KAZAKH_MODEL, "speech-models");
+                kazakh = new Model(path);
+            }
         }
         short[] pcm = new short[audio.length];
         for (int i = 0; i < audio.length; i++) pcm[i] = (short) (audio[i] * 32768f);
@@ -235,7 +238,7 @@ final class LocalSpeech implements AutoCloseable {
                         int first = Math.max(0, rolled - PRE_ROLL);
                         for (int i = first; i < rolled; i++) phrase[used++] = preRoll[i % PRE_ROLL];
                         started = true;
-                        deadline = SystemClock.elapsedRealtime() + 15000;
+                        deadline = SystemClock.elapsedRealtime() + MAX_PHRASE_MS;
                     }
                     for (int i = 0; i < count && used < MAX_SAMPLES; i++) phrase[used++] = frame[i] / 32768f;
                     if (speaking) {
@@ -246,7 +249,7 @@ final class LocalSpeech implements AutoCloseable {
                         if (trailing >= END_SILENCE) break;
                     }
                 }
-                if (cancelled || voiced < MIN_VOICE) return null;
+                if (cancelled || voiced < MIN_VOICE || trailing < RATE / 5) return null;
                 return Arrays.copyOf(phrase, used - Math.max(0, trailing - RATE / 5));
             } finally {
                 Arrays.fill(frame, (short) 0);

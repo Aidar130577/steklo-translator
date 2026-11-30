@@ -16,16 +16,6 @@ public final class DialogueLanguages {
         };
     }
 
-    public static String locale(String language) {
-        return switch (language) {
-            case "ru" -> "ru-RU";
-            case "zh" -> "zh-CN";
-            case "en" -> "en-US";
-            case "kk" -> "kk-KZ";
-            default -> throw new IllegalArgumentException("Unsupported language");
-        };
-    }
-
     public static String name(String language) {
         return switch (language) {
             case "ru" -> "Русский";

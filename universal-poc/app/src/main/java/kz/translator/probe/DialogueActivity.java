@@ -349,7 +349,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
             if (text == null) {
                 if (pipeline.pauseInput()) {
                     updateTurnControls(true);
-                    status.setText("Речь не распознана. Повторите реплику.");
+                    status.setText("Повторите реплику короткой фразой и сделайте паузу.");
                 }
                 return;
             }

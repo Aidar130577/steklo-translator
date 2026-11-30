@@ -49,7 +49,7 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
           cd app/build/outputs/apk/debug
-          sha256sum app-debug.apk > SHA256SUMS
+          sha256sum app-debug.apk | tee SHA256SUMS
           printf '%s\n' "$GITHUB_SHA" > COMMIT.txt
       - name: Android lint
         run: |
