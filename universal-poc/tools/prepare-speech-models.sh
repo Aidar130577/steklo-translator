@@ -17,6 +17,9 @@ curl --fail --silent --show-error --location --retry 3 \
   https://alphacephei.com/vosk/models/vosk-model-small-ru-0.22.zip -o "$scratch/vosk-ru.zip"
 curl --fail --silent --show-error --location --retry 3 \
   https://alphacephei.com/vosk/models/vosk-model-small-kz-0.42.zip -o "$scratch/vosk-kz.zip"
+curl --fail --silent --show-error --location --retry 3 \
+  https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx \
+  -o "$scratch/campplus.onnx"
 (
   cd "$scratch"
   sha256sum -c <<'SUMS'
@@ -25,6 +28,7 @@ curl --fail --silent --show-error --location --retry 3 \
 b6d6bfe6195c866805bd18b1f56723e4d2ba4866e81df1481006d0c5704fda4f  vosk-kz.zip
 961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4  vosk-ru.zip
 8ac789ad7dabea44d41537822d48c516ba358374c51813e2cba78c006e150c94  nllb-tokenizer.json
+53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b  campplus.onnx
 SUMS
 )
 output=build/whisper
@@ -51,3 +55,6 @@ Tokenizer from the quantized Xenova conversion:
 https://huggingface.co/Xenova/nllb-200-distilled-600M/tree/261c31d1a5732c67cdd16d80e8d6088507c7ccea
 CC BY-NC 4.0: https://creativecommons.org/licenses/by-nc/4.0/
 NOTICE
+mv "$scratch/campplus.onnx" "$output/assets/campplus.onnx"
+curl --fail --silent --show-error --location --retry 3 \
+  https://raw.githubusercontent.com/modelscope/3D-Speaker/main/LICENSE -o "$output/assets/3d-speaker-LICENSE.txt"

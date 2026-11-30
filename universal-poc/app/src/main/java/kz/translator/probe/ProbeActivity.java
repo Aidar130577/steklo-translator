@@ -22,7 +22,7 @@ public final class ProbeActivity extends Activity {
  status=new TextView(this); status.setTextSize(20); status.setText("Выберите приложение, разрешите захват и откройте видео. Русская озвучка звучит поверх оригинала. Текст появляется в уведомлении."); l.addView(status);
  diagnostic=new CheckBox(this); diagnostic.setText("Только диагностика звука"); diagnostic.setChecked(diagnosticRequest); l.addView(diagnostic);
  voice=new Spinner(this);
- ArrayAdapter<String> voices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Русский голос · обычный","Русский голос · ниже"});
+ ArrayAdapter<String> voices=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,new String[]{"Русский голос · автоматически","Русский голос · обычный","Русский голос · ниже"});
  voices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
  voice.setAdapter(voices); voice.setSelection(voiceRequest); l.addView(voice);
  add(l,"VLC","org.videolan.vlc");

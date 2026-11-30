@@ -14,6 +14,8 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizer;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OfflineStream;
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor;
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig;
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig;
 
 import java.io.IOException;
@@ -28,6 +30,7 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 
 import kz.translator.core.DialogueLanguages;
+import kz.translator.core.SpeakerSlots;
 
 final class LocalSpeech implements AutoCloseable {
     private static final String KAZAKH_MODEL = "vosk-model-small-kz-0.42";
@@ -46,6 +49,7 @@ final class LocalSpeech implements AutoCloseable {
     private static final int MIN_VOICE = RATE / 5;
 
     record Utterance(String text, String language) {}
+    record VideoUtterance(Utterance utterance, int speaker) {}
 
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -53,6 +57,8 @@ final class LocalSpeech implements AutoCloseable {
     private OfflineRecognizer recognizer;
     private Model kazakh;
     private Model commands;
+    private SpeakerEmbeddingExtractor speakerEmbedding;
+    private final SpeakerSlots speakers = new SpeakerSlots();
     private Capture current;
 
     LocalSpeech(Context context) {
@@ -96,19 +102,49 @@ final class LocalSpeech implements AutoCloseable {
         });
     }
 
-    void recognizePlayback(float[] samples, Consumer<Utterance> callback) {
+    void recognizePlayback(float[] samples, boolean identifySpeaker, Consumer<VideoUtterance> callback) {
         worker.execute(() -> {
-            Utterance result = null;
+            VideoUtterance result = null;
             try {
-                result = transcribe(samples, null);
+                Utterance utterance = transcribe(samples, null);
+                if (utterance != null) {
+                    int speaker = identifySpeaker && samples.length >= RATE ? speakerOf(samples) : 0;
+                    result = new VideoUtterance(utterance, speaker);
+                }
             } catch (IOException | JSONException | RuntimeException | LinkageError ignored) {
                 // No partial or failed recognition leaves the playback session.
             } finally {
                 Arrays.fill(samples, 0f);
             }
-            Utterance output = result;
+            VideoUtterance output = result;
             main.post(() -> callback.accept(output));
         });
+    }
+
+    private int speakerOf(float[] samples) {
+        try {
+            if (speakerEmbedding == null) {
+                speakerEmbedding = new SpeakerEmbeddingExtractor(context.getAssets(),
+                        new SpeakerEmbeddingExtractorConfig("campplus.onnx", 2, false, "cpu"));
+            }
+            var stream = speakerEmbedding.createStream();
+            try {
+                stream.acceptWaveform(samples, RATE);
+                stream.inputFinished();
+                if (!speakerEmbedding.isReady(stream)) return 0;
+                float[] embedding = speakerEmbedding.compute(stream);
+                if (embedding == null) return 0;
+                try {
+                    return speakers.assign(embedding);
+                } finally {
+                    Arrays.fill(embedding, 0f);
+                }
+            } finally {
+                stream.release();
+            }
+        } catch (RuntimeException | LinkageError e) {
+            return 0;
+        }
     }
 
     private OfflineRecognizer openRecognizer() {
@@ -188,6 +224,8 @@ final class LocalSpeech implements AutoCloseable {
             if (recognizer != null) recognizer.release();
             if (kazakh != null) kazakh.close();
             if (commands != null) commands.close();
+            if (speakerEmbedding != null) speakerEmbedding.release();
+            speakers.clear();
         });
         worker.shutdown();
     }

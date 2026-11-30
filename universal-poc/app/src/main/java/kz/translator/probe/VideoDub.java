@@ -26,7 +26,7 @@ final class VideoDub implements AutoCloseable {
     private final AtomicBoolean busy = new AtomicBoolean();
     private final int preset;
     private TextToSpeech tts;
-    private Voice voice;
+    private List<Voice> voices = Collections.emptyList();
     private long sequence;
     private String playing;
     private boolean closed;
@@ -56,16 +56,11 @@ final class VideoDub implements AutoCloseable {
 
     private void configureVoice() {
         var supplied = tts.getVoices();
-        List<Voice> voices = (supplied == null ? Collections.<Voice>emptySet() : supplied).stream()
+        voices = (supplied == null ? Collections.<Voice>emptySet() : supplied).stream()
                 .filter(v -> "ru".equals(v.getLocale().getLanguage()) && !v.isNetworkConnectionRequired()
                         && (v.getFeatures() == null || !v.getFeatures().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)))
                 .sorted(Comparator.comparingInt(Voice::getQuality).reversed().thenComparing(Voice::getName))
                 .collect(Collectors.toList());
-        if (voices.isEmpty()) return;
-        Voice selected = voices.get(preset == 0 ? 0 : Math.min(1, voices.size() - 1));
-        if (tts.setVoice(selected) != TextToSpeech.SUCCESS) return;
-        voice = selected;
-        tts.setPitch(preset == 0 ? 1f : 0.84f);
         tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
         tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
@@ -87,18 +82,19 @@ final class VideoDub implements AutoCloseable {
                 Arrays.fill(samples, 0f);
                 return;
             }
-            speech.recognizePlayback(samples, utterance -> {
+            speech.recognizePlayback(samples, preset == 0, segment -> {
                 if (closed) return;
-                if (utterance == null || utterance.language() == null || expired(captured)) {
+                if (segment == null || segment.utterance().language() == null || expired(captured)) {
                     busy.set(false);
                     return;
                 }
+                var utterance = segment.utterance();
                 if ("ru".equals(utterance.language())) {
                     busy.set(false);
                     return;
                 }
                 translation.translate(utterance.language(), "ru", utterance.text(),
-                        result -> deliver(result, captured));
+                        result -> deliver(result, captured, segment.speaker()));
             });
         });
     }
@@ -107,17 +103,24 @@ final class VideoDub implements AutoCloseable {
         return SystemClock.elapsedRealtime() - captured > STALE_MS;
     }
 
-    private void deliver(String text, long captured) {
+    private void deliver(String text, long captured, int speaker) {
         if (closed) return;
         if (text == null || text.trim().isEmpty() || expired(captured)) {
             busy.set(false);
             return;
         }
         status.accept(text);
-        if (voice == null) {
+        if (voices.isEmpty()) {
             busy.set(false);
             return;
         }
+        int voiceIndex = preset == 0 ? speaker : preset - 1;
+        Voice voice = voices.get(Math.min(voiceIndex, voices.size() - 1));
+        if (tts.setVoice(voice) != TextToSpeech.SUCCESS) {
+            busy.set(false);
+            return;
+        }
+        tts.setPitch(voiceIndex == 0 ? 1f : 0.84f);
         playing = Long.toString(++sequence);
         if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, playing) == TextToSpeech.ERROR) {
             finished(playing);
