@@ -10,6 +10,8 @@ public final class ProbeService extends Service {
  private MediaProjection projection;
  private MediaProjection.Callback projectionCallback;
  private boolean running;
+ // Process-wide gate: a replacement Service must wait for AudioRecord cleanup.
+ private static final AtomicBoolean workerActive=new AtomicBoolean();
  private final Handler handler=new Handler(Looper.getMainLooper());
  private NotificationManager nm;
  @Override public void onCreate(){super.onCreate();nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("probe","Проверка звука",NotificationManager.IMPORTANCE_DEFAULT));}
@@ -18,6 +20,7 @@ public final class ProbeService extends Service {
  if(i!=null&&"stop".equals(i.getAction())){cancelled.set(true);stopSelf();return START_NOT_STICKY;}
  if(running)return START_NOT_STICKY;
  startForeground(1,note("Измерение разрешённого звука"));
+ if(workerActive.get()){nm.notify(2,note("Предыдущий захват ещё завершается. Повторите запуск."));stopSelf();return START_NOT_STICKY;}
  if(i==null){stopSelf();return START_NOT_STICKY;}
  Intent data=i.getParcelableExtra("consent");int uid=i.getIntExtra("uid",-1);
  if(data==null||uid<=0){stopSelf();return START_NOT_STICKY;}
@@ -27,7 +30,10 @@ public final class ProbeService extends Service {
  projectionCallback=new MediaProjection.Callback(){@Override public void onStop(){cancelled.set(true);stopSelf();}};
  projection.registerCallback(projectionCallback,handler);
  running=true; MediaProjection p=projection;
- new Thread(()->{String result;try{var r=PlaybackProbe.run(p,uid,cancelled);result="Отсчёты: "+r.sampleCount()+", активные: "+r.activeSamples()+", пик: "+r.peak()+(r.cancelled()?" (отменено)":"");}catch(RuntimeException e){result="Ошибка захвата: "+e.getClass().getSimpleName();}String message=result;handler.post(()->{if(!cancelled.get()){nm.notify(2,note(message));stopSelf();}});},"audio-probe").start();
+ if(!workerActive.compareAndSet(false,true))throw new IllegalStateException("Previous capture active");
+ try {
+ new Thread(()->{String result;try{var r=PlaybackProbe.run(p,uid,cancelled);result="Отсчёты: "+r.sampleCount()+", активные: "+r.activeSamples()+", пик: "+r.peak()+(r.cancelled()?" (отменено)":"");}catch(RuntimeException e){result="Ошибка захвата: "+e.getClass().getSimpleName();}finally{workerActive.set(false);}String message=result;handler.post(()->{if(!cancelled.get()){nm.notify(2,note(message));stopSelf();}});},"audio-probe").start();
+ }catch(RuntimeException | Error e){workerActive.set(false);throw e;}
  }catch(RuntimeException e){nm.notify(2,note("Захват недоступен: "+e.getClass().getSimpleName()));stopSelf();}
  return START_NOT_STICKY;
  }
