@@ -52,6 +52,7 @@ final class LocalTranslation implements AutoCloseable {
     }
 
     private final Context context;
+    private final PersonalDictionary dictionary;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicLong generation = new AtomicLong();
@@ -59,16 +60,21 @@ final class LocalTranslation implements AutoCloseable {
 
     LocalTranslation(Context context) {
         this.context = context.getApplicationContext();
+        dictionary = new PersonalDictionary(this.context);
     }
 
     private File file(ModelFile model) {
         return new File(context.getFilesDir(), model.filename);
     }
 
+    boolean installed(ModelFile model) {
+        return file(model).length() == model.bytes;
+    }
+
     int installedCount() {
         int count = 0;
         for (ModelFile model : ModelFile.values()) {
-            if (file(model).length() == model.bytes) count++;
+            if (installed(model)) count++;
         }
         return count;
     }
@@ -134,7 +140,10 @@ final class LocalTranslation implements AutoCloseable {
             String translation = null;
             try {
                 if (source != null && text.length() <= 600) {
-                    if (source.equals(target)) {
+                    String saved = dictionary.find(source, target, text);
+                    if (saved != null) {
+                        translation = saved;
+                    } else if (source.equals(target)) {
                         translation = text;
                     } else {
                         if (engine == null) engine = new NllbTranslator(context.getAssets(),
@@ -155,6 +164,11 @@ final class LocalTranslation implements AutoCloseable {
 
     void cancelPending() {
         generation.incrementAndGet();
+    }
+
+    void releaseMemory() {
+        cancelPending();
+        worker.execute(this::closeEngine);
     }
 
     private void closeEngine() {

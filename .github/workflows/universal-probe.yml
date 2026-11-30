@@ -31,6 +31,7 @@ jobs:
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueSessionTest
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialoguePipelineTest
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueLanguagesTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.PlaybackSegmentsTest
       - name: Android SDK
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"

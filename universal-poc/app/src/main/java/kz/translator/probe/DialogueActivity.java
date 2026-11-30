@@ -58,12 +58,15 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private Button model;
     private Button manualLanguage;
     private Button download;
+    private ModelDownloads downloads;
+    private final Runnable pollDownloads = this::checkDownloads;
 
     @Override
     public void onCreate(Bundle saved) {
         super.onCreate(saved);
         speech = new LocalSpeech(this);
         translation = new LocalTranslation(this);
+        downloads = new ModelDownloads(this);
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -89,6 +92,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         });
         repeat = addButton(panel, "Повторить перевод", this::repeatTranslation);
         addButton(panel, "Офлайн-голоса", this::showVoiceSetup);
+        addButton(panel, "Личный словарь", () -> startActivity(new Intent(this, DictionaryActivity.class)));
         updateTurnControls(false);
         model = addButton(panel, "Установить файл модели", this::pickModel);
         download = addButton(panel, "Скачать модель перевода", this::showModelDownload);
@@ -182,13 +186,53 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private void showModelDownload() {
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Файлы модели NLLB")
-                .setMessage("Для некоммерческих испытаний по лицензии CC BY-NC 4.0. Скачайте оба файла и установите их по очереди.")
+                .setMessage("Для некоммерческого использования по лицензии CC BY-NC 4.0. Разрешить загрузку недостающих файлов по Wi-Fi? Полный комплект занимает 895 МБ. При распаковке потребуется дополнительное место.")
                 .setNeutralButton("Лицензия", (dialog, which) -> openLink(LocalTranslation.MODEL_PAGE))
-                .setPositiveButton("Декодировщик (476 МБ)", (dialog, which) ->
-                        openLink(LocalTranslation.ModelFile.DECODER.url()))
-                .setNegativeButton("Кодировщик (419 МБ)", (dialog, which) ->
-                        openLink(LocalTranslation.ModelFile.ENCODER.url()))
-                .show();
+                .setPositiveButton("Загрузить", (dialog, which) -> startDownloads())
+                .setNegativeButton("Отменить загрузки", (dialog, which) -> {
+                    downloads.cancelAll();
+                    refreshModelControls();
+                }).show();
+    }
+
+    private void startDownloads() {
+        try {
+            for (LocalTranslation.ModelFile part : LocalTranslation.ModelFile.values()) {
+                if (!translation.installed(part)) downloads.enqueue(part);
+            }
+            checkDownloads();
+        } catch (RuntimeException e) {
+            status.setText("Загрузка недоступна. Проверьте свободное место и настройки Android.");
+        }
+    }
+
+    private void checkDownloads() {
+        main.removeCallbacks(pollDownloads);
+        if (!visible || destroyed || importing) return;
+        long copied = 0;
+        boolean pending = false;
+        for (LocalTranslation.ModelFile part : LocalTranslation.ModelFile.values()) {
+            ModelDownloads.Status progress = downloads.status(part);
+            if (progress == null) continue;
+            if (translation.installed(part)) {
+                downloads.remove(part, progress.id());
+            } else if (progress.file() != null) {
+                installModel(progress.file(), () -> downloads.remove(part, progress.id()));
+                return;
+            } else if (progress.stage() == ModelDownloads.MISSING
+                    || progress.stage() == android.app.DownloadManager.STATUS_FAILED
+                    || progress.stage() == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+                downloads.remove(part, progress.id());
+                status.setText("Загрузка файла прервана. Нажмите «Скачать модель перевода» для повтора.");
+            } else {
+                pending = true;
+                copied += Math.max(0, progress.bytes());
+            }
+        }
+        if (pending) {
+            status.setText(getString(R.string.model_download_progress, copied / 1_000_000));
+            main.postDelayed(pollDownloads, 1500);
+        }
     }
 
     private void openLink(String link) {
@@ -215,14 +259,20 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         if (request != MODEL || result != RESULT_OK || data == null) return;
         Uri uri = data.getData();
         if (uri == null) return;
+        installModel(uri, () -> {});
+    }
+
+    private void installModel(Uri uri, Runnable cleanup) {
         importing = true;
         refreshModelControls();
         status.setText("Установка локальной модели…");
         translation.install(uri, ok -> {
+            cleanup.run();
             if (destroyed) return;
             importing = false;
             refreshModelControls();
-            if (!ok) status.setText("Не удалось установить модель. Проверьте файл и свободное место.");
+            if (ok) checkDownloads();
+            else status.setText("Не удалось установить модель. Проверьте файл и свободное место.");
         });
     }
 
@@ -235,12 +285,15 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
             initializeVoiceEngine();
         }
         if (!importing) refreshModelControls();
+        checkDownloads();
     }
 
     @Override
     protected void onStop() {
         visible = false;
+        main.removeCallbacks(pollDownloads);
         pipeline.stop();
+        translation.releaseMemory();
         clearDialogue();
         if (!importing) refreshModelControls();
         super.onStop();

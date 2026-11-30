@@ -96,6 +96,21 @@ final class LocalSpeech implements AutoCloseable {
         });
     }
 
+    void recognizePlayback(float[] samples, Consumer<Utterance> callback) {
+        worker.execute(() -> {
+            Utterance result = null;
+            try {
+                result = transcribe(samples, null);
+            } catch (IOException | JSONException | RuntimeException | LinkageError ignored) {
+                // No partial or failed recognition leaves the playback session.
+            } finally {
+                Arrays.fill(samples, 0f);
+            }
+            Utterance output = result;
+            main.post(() -> callback.accept(output));
+        });
+    }
+
     private OfflineRecognizer openRecognizer() {
         OfflineWhisperModelConfig whisper = new OfflineWhisperModelConfig();
         whisper.setEncoder("base-encoder.int8.onnx");

@@ -5,7 +5,7 @@ android {
  compileSdk 35
  defaultConfig.ndk.abiFilters.addAll(["arm64-v8a", "x86_64"])
  packaging { jniLibs { excludes += "lib/x86/**" } }
- defaultConfig { applicationId 'kz.translator.dialogue'; minSdk 29; targetSdk 35; versionCode 3; versionName '0.2.2-dialogue' }
+ defaultConfig { applicationId 'kz.translator.dialogue'; minSdk 29; targetSdk 35; versionCode 4; versionName '0.3.0-preview' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  sourceSets { main.java.srcDirs += ['../android-src','../src'] }
  sourceSets.main.assets.srcDir(rootProject.file("build/whisper/assets"))

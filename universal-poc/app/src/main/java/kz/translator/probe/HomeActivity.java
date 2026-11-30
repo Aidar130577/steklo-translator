@@ -19,8 +19,10 @@ public final class HomeActivity extends Activity {
         addMode(menu, "Голосовой перевод", () -> startActivity(new Intent(this, DialogueActivity.class)));
         addMode(menu, "Видеоперевод", () -> startActivity(new Intent(this, ProbeActivity.class)));
         addMode(menu, "Перевод экрана", () -> new AlertDialog.Builder(this)
-                .setMessage("Перевод экрана пока недоступен в этой сборке.")
-                .setPositiveButton(android.R.string.ok, null).show());
+                .setMessage("Включите службу «Перевод экрана» в специальных возможностях Android. Откройте Pinduoduo или другое приложение и нажмите «Перевести». Служба читает доступный текст открытой страницы только по нажатию.")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton("Настройки", (dialog, which) -> startActivity(
+                        new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))).show());
         ScrollView scroll = new ScrollView(this);
         scroll.addView(menu);
         setContentView(scroll);
