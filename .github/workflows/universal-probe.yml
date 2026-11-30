@@ -1,0 +1,53 @@
+name: Universal diagnostic APK
+on:
+  push:
+    branches: [feature/universal-translator-v01]
+    paths: ['universal-poc/**', '.github/workflows/universal-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: universal-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: universal-poc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Java dialogue regression
+        run: |
+          mkdir -p "$RUNNER_TEMP/dialogue-tests"
+          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/dialogue-tests" src/kz/translator/core/DialogueSession.java tests/kz/translator/core/DialogueSessionTest.java
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueSessionTest
+      - name: Android SDK
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build diagnostic APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify signature and record provenance
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          cd app/build/outputs/apk/debug
+          sha256sum app-debug.apk > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > COMMIT.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: universal-probe-${{ github.sha }}
+          path: |
+            universal-poc/app/build/outputs/apk/debug/app-debug.apk
+            universal-poc/app/build/outputs/apk/debug/SHA256SUMS
+            universal-poc/app/build/outputs/apk/debug/COMMIT.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Android lint
+        run: gradle --no-daemon :app:lintDebug
