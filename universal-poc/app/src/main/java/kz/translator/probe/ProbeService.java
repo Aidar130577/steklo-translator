@@ -32,7 +32,7 @@ public final class ProbeService extends Service {
  running=true; MediaProjection p=projection;
  if(!workerActive.compareAndSet(false,true))throw new IllegalStateException("Previous capture active");
  try {
- new Thread(()->{String result;try{var r=PlaybackProbe.run(p,uid,cancelled);result="Отсчёты: "+r.sampleCount()+", активные: "+r.activeSamples()+", пик: "+r.peak()+(r.cancelled()?" (отменено)":"");}catch(RuntimeException e){result="Ошибка захвата: "+e.getClass().getSimpleName();}finally{workerActive.set(false);}String message=result;handler.post(()->{if(!cancelled.get()){nm.notify(2,note(message));stopSelf();}});},"audio-probe").start();
+ new Thread(()->{String result;try{var r=PlaybackProbe.run(this,p,uid,cancelled);result="Отсчёты: "+r.sampleCount()+", активные: "+r.activeSamples()+", пик: "+r.peak()+(r.cancelled()?" (отменено)":"");}catch(SecurityException e){result="Нет разрешения на захват звука. Запустите проверку заново.";}catch(RuntimeException e){result="Ошибка захвата: "+e.getClass().getSimpleName();}finally{workerActive.set(false);}String message=result;handler.post(()->{if(!cancelled.get()){nm.notify(2,note(message));stopSelf();}});},"audio-probe").start();
  }catch(RuntimeException | Error e){workerActive.set(false);throw e;}
  }catch(RuntimeException e){nm.notify(2,note("Захват недоступен: "+e.getClass().getSimpleName()));stopSelf();}
  return START_NOT_STICKY;

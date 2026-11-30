@@ -1,5 +1,8 @@
 package kz.translator.audio;
 
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioPlaybackCaptureConfiguration;
@@ -20,7 +23,7 @@ public final class PlaybackProbe {
     private static final int RATE = 48000;
     private PlaybackProbe() {}
 
-    public static Result run(MediaProjection projection, int targetUid, AtomicBoolean cancelled) {
+    public static Result run(Context context, MediaProjection projection, int targetUid, AtomicBoolean cancelled) {
         if (projection == null || cancelled == null || targetUid <= 0 || targetUid == Process.myUid())
             throw new IllegalArgumentException("Explicit external app UID and consent required");
         if (cancelled.get()) return new Result(0, 0, 0, 0, true);
@@ -40,6 +43,10 @@ public final class PlaybackProbe {
         double sumSquares = 0;
         int peak = 0;
         try {
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                throw new SecurityException("RECORD_AUDIO permission is required");
+            }
             record = new AudioRecord.Builder().setAudioFormat(format)
                 .setBufferSizeInBytes(Math.max(min * 2, pcm.length * 4))
                 .setAudioPlaybackCaptureConfig(config).build();
@@ -65,6 +72,8 @@ public final class PlaybackProbe {
             }
             return new Result(count, active, count == 0 ? 0 : Math.sqrt(sumSquares / count) / 32768.0,
                 peak, cancelled.get());
+        } catch (SecurityException e) {
+            throw new SecurityException("Playback capture permission unavailable", e);
         } finally {
             Arrays.fill(pcm, (short)0);
             if (record != null) {
