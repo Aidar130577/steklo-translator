@@ -31,6 +31,12 @@ import kz.translator.core.DialogueLanguages;
 
 final class LocalSpeech implements AutoCloseable {
     private static final String KAZAKH_MODEL = "vosk-model-small-kz-0.42";
+    private static final String RUSSIAN_MODEL = "vosk-model-small-ru-0.22";
+    private static final String TARGET_GRAMMAR = """
+            ["переводи на китайский", "переводи на английский", "переводи на казахский",
+             "на китайский", "на английский", "на казахский",
+             "китайский", "английский", "казахский", "[unk]"]
+            """;
     private static final int RATE = 16000;
     private static final int FRAME = RATE / 50;
     private static final int PRE_ROLL = 12 * FRAME;
@@ -46,6 +52,7 @@ final class LocalSpeech implements AutoCloseable {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private OfflineRecognizer recognizer;
     private Model kazakh;
+    private Model commands;
     private Capture current;
 
     LocalSpeech(Context context) {
@@ -53,6 +60,14 @@ final class LocalSpeech implements AutoCloseable {
     }
 
     void listen(String hint, Consumer<Utterance> result, Runnable failure) {
+        listen(hint, false, result, failure);
+    }
+
+    void listenForTarget(Consumer<Utterance> result, Runnable failure) {
+        listen("ru", true, result, failure);
+    }
+
+    private void listen(String hint, boolean command, Consumer<Utterance> result, Runnable failure) {
         stop();
         Capture capture = new Capture();
         current = capture;
@@ -64,7 +79,7 @@ final class LocalSpeech implements AutoCloseable {
                 if (audio != null) {
                     try {
                         if (capture.cancelled) return;
-                        output = transcribe(audio, hint);
+                        output = command ? transcribeCommand(audio) : transcribe(audio, hint);
                     } finally {
                         Arrays.fill(audio, 0f);
                     }
@@ -116,18 +131,30 @@ final class LocalSpeech implements AutoCloseable {
     }
 
     private Utterance transcribeKazakh(float[] audio) throws IOException, JSONException {
-        if (kazakh == null) {
-            synchronized (LocalSpeech.class) {
-                String path = StorageService.sync(context, KAZAKH_MODEL, "speech-models");
-                kazakh = new Model(path);
-            }
+        if (kazakh == null) kazakh = openVosk(KAZAKH_MODEL);
+        return transcribeVosk(audio, kazakh, "kk", null);
+    }
+
+    private Utterance transcribeCommand(float[] audio) throws IOException, JSONException {
+        if (commands == null) commands = openVosk(RUSSIAN_MODEL);
+        return transcribeVosk(audio, commands, "ru", TARGET_GRAMMAR);
+    }
+
+    private Model openVosk(String name) throws IOException {
+        synchronized (LocalSpeech.class) {
+            return new Model(StorageService.sync(context, name, "speech-models/" + name));
         }
+    }
+
+    private Utterance transcribeVosk(float[] audio, Model model, String language, String grammar)
+            throws IOException, JSONException {
         short[] pcm = new short[audio.length];
         for (int i = 0; i < audio.length; i++) pcm[i] = (short) (audio[i] * 32768f);
-        try (Recognizer decoder = new Recognizer(kazakh, RATE)) {
+        try (Recognizer decoder = grammar == null ? new Recognizer(model, RATE)
+                : new Recognizer(model, RATE, grammar)) {
             decoder.acceptWaveForm(pcm, pcm.length);
             String text = new JSONObject(decoder.getFinalResult()).optString("text").trim();
-            return text.isEmpty() ? null : new Utterance(text, "kk");
+            return text.isEmpty() ? null : new Utterance(text, language);
         } finally {
             Arrays.fill(pcm, (short) 0);
         }
@@ -145,6 +172,7 @@ final class LocalSpeech implements AutoCloseable {
         worker.execute(() -> {
             if (recognizer != null) recognizer.release();
             if (kazakh != null) kazakh.close();
+            if (commands != null) commands.close();
         });
         worker.shutdown();
     }

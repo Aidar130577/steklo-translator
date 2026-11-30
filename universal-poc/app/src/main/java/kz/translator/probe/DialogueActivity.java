@@ -48,6 +48,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private String lastLanguage;
     private long voiceEngineId;
     private boolean reopenVoiceEngine;
+    private boolean chooseManually;
     private Button resume;
     private Button confirmPeerLanguage;
     private Button switchTurn;
@@ -56,6 +57,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private TextView transcript;
     private Button start;
     private Button model;
+    private Button manualLanguage;
     private Button download;
 
     @Override
@@ -71,7 +73,8 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         status = new TextView(this);
         status.setTextSize(22);
         panel.addView(status);
-        start = addButton(panel, "Начать разговор", this::requestStart);
+        start = addButton(panel, "Начать разговор", () -> requestStart(false));
+        manualLanguage = addButton(panel, "Выбрать язык вручную", () -> requestStart(true));
         addButton(panel, "Остановить", () -> {
             pipeline.stop();
             clearDialogue();
@@ -169,6 +172,8 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         download.setVisibility(installed ? View.GONE : View.VISIBLE);
         download.setEnabled(!importing);
         start.setEnabled(installed && !importing);
+        manualLanguage.setVisibility(installed ? View.VISIBLE : View.GONE);
+        manualLanguage.setEnabled(!importing);
         status.setText(installed ? "Начните разговор и назовите язык по-русски."
                 : "Скачайте модель один раз и выберите файл .task. Затем перевод работает на телефоне.");
     }
@@ -249,23 +254,45 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         super.onDestroy();
     }
 
-    private void requestStart() {
+    private void requestStart(boolean manually) {
         if (localVoice("ru") == null) {
             status.setText("Установите русский офлайн-голос в настройках синтеза речи.");
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            chooseManually = manually;
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, MICROPHONE);
             return;
         }
-        selectTarget();
+        if (manually) showTargetChoices();
+        else selectTarget();
+    }
+
+    private void showTargetChoices() {
+        pipeline.stop();
+        clearDialogue();
+        String[] choices = {"zh", "en", "kk"};
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("На какой язык переводить?")
+                .setItems(new String[]{"Китайский", "Английский", "Казахский"},
+                        (dialog, which) -> selectVoice(choices[which]))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void selectVoice(String language) {
+        if (localVoice(language) == null) {
+            status.setText("Установите офлайн-голос для выбранного языка в настройках синтеза речи.");
+        } else {
+            begin(language);
+        }
     }
 
     @Override
     public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request != MICROPHONE) return;
-        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) requestStart();
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) requestStart(chooseManually);
         else status.setText("Чтобы начать разговор, разрешите доступ к микрофону.");
     }
 
@@ -274,16 +301,14 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         pipeline.stop();
         clearDialogue();
         status.setText("Скажите: «Переводи на китайский», «на английский» или «на казахский».");
-        play("На какой язык переводить?", "ru", () -> speech.listen("ru", choice -> {
+        play("На какой язык переводить?", "ru", () -> speech.listenForTarget(choice -> {
             stopListening();
             String selected = choice == null || !"ru".equals(choice.language())
                     ? null : DialogueLanguages.targetCommand(choice.text(), true);
             if (selected == null) {
-                status.setText("Язык не распознан. Нажмите «Начать разговор» и повторите.");
-            } else if (localVoice(selected) == null) {
-                status.setText("Установите офлайн-голос для выбранного языка в настройках синтеза речи.");
+                status.setText("Язык не распознан. Повторите команду или выберите язык вручную.");
             } else {
-                begin(selected);
+                selectVoice(selected);
             }
         }, () -> {
             stopListening();
