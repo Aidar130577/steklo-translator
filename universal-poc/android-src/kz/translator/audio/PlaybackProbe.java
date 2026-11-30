@@ -45,6 +45,7 @@ public final class PlaybackProbe {
                 .setAudioPlaybackCaptureConfig(config).build();
             if (record.getState() != AudioRecord.STATE_INITIALIZED)
                 throw new IllegalStateException("AudioRecord initialization failed");
+            if (cancelled.get()) return new Result(0, 0, 0, 0, true);
             record.startRecording();
             if (record.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING)
                 throw new IllegalStateException("AudioRecord did not start");
@@ -68,7 +69,11 @@ public final class PlaybackProbe {
             Arrays.fill(pcm, (short)0);
             if (record != null) {
                 try { if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) record.stop(); }
-                finally { record.release(); }
+                catch (RuntimeException e) { android.util.Log.w("PlaybackProbe", "AudioRecord stop failed", e); }
+                finally {
+                    try { record.release(); }
+                    catch (RuntimeException e) { android.util.Log.w("PlaybackProbe", "AudioRecord release failed", e); }
+                }
             }
         }
     }
