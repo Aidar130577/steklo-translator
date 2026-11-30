@@ -8,6 +8,7 @@ import kz.translator.audio.PlaybackProbe;
 public final class ProbeService extends Service {
  private final AtomicBoolean cancelled=new AtomicBoolean();
  private MediaProjection projection;
+ private MediaProjection.Callback projectionCallback;
  private boolean running;
  private final Handler handler=new Handler(Looper.getMainLooper());
  private NotificationManager nm;
@@ -23,12 +24,20 @@ public final class ProbeService extends Service {
  try{
  projection=getSystemService(MediaProjectionManager.class).getMediaProjection(Activity.RESULT_OK,data);
  if(projection==null)throw new IllegalStateException("No projection");
- projection.registerCallback(new MediaProjection.Callback(){@Override public void onStop(){cancelled.set(true);stopSelf();}},handler);
+ projectionCallback=new MediaProjection.Callback(){@Override public void onStop(){cancelled.set(true);stopSelf();}};
+ projection.registerCallback(projectionCallback,handler);
  running=true; MediaProjection p=projection;
  new Thread(()->{String result;try{var r=PlaybackProbe.run(p,uid,cancelled);result="Отсчёты: "+r.sampleCount()+", активные: "+r.activeSamples()+", пик: "+r.peak()+(r.cancelled()?" (отменено)":"");}catch(RuntimeException e){result="Ошибка захвата: "+e.getClass().getSimpleName();}String message=result;handler.post(()->{if(!cancelled.get()){nm.notify(2,note(message));stopSelf();}});},"audio-probe").start();
  }catch(RuntimeException e){nm.notify(2,note("Захват недоступен: "+e.getClass().getSimpleName()));stopSelf();}
  return START_NOT_STICKY;
  }
- @Override public void onDestroy(){cancelled.set(true);if(projection!=null){projection.stop();projection=null;}stopForeground(STOP_FOREGROUND_REMOVE);super.onDestroy();}
+ @Override public void onDestroy(){cancelled.set(true);MediaProjection p=projection; projection=null;
+ MediaProjection.Callback cb=projectionCallback; projectionCallback=null;
+ try {
+ if(p!=null){
+ if(cb!=null)try{p.unregisterCallback(cb);}catch(RuntimeException e){android.util.Log.w("ProbeService","Callback cleanup failed",e);}
+ try{p.stop();}catch(RuntimeException e){android.util.Log.w("ProbeService","Projection cleanup failed",e);}
+ }
+ }finally{try{stopForeground(STOP_FOREGROUND_REMOVE);}finally{super.onDestroy();}}}
  @Override public IBinder onBind(Intent i){return null;}
 }
