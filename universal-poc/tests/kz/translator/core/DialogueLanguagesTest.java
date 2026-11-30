@@ -18,7 +18,10 @@ public final class DialogueLanguagesTest {
         check("ru", DialogueLanguages.fromTag("ru-RU"));
         check(null, DialogueLanguages.fromTag("uk-UA"));
         check(null, DialogueLanguages.fromTag(null));
-        System.out.println("PASS: 14 language checks");
+        check("zh", DialogueLanguages.fromTag("cmn-CN"));
+        check(true, DialogueLanguages.repeatCommand("Повтори перевод."));
+        check(false, DialogueLanguages.repeatCommand("Не повтори перевод"));
+        System.out.println("PASS: 17 language checks");
     }
 
     private static void check(Object expected, Object actual) {

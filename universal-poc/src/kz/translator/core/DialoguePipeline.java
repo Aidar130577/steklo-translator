@@ -45,6 +45,26 @@ public final class DialoguePipeline {
             ports.listen(activeListen, state() == DialogueSession.State.LISTEN_OWNER ? "ru" : "auto");
         } catch (RuntimeException e) { abort("LISTEN_START"); }
     }
+    private boolean waitingForSpeech() {
+        return state() == DialogueSession.State.LISTEN_OWNER || state() == DialogueSession.State.LISTEN_PEER;
+    }
+    public boolean pauseInput() {
+        if (!waitingForSpeech()) return false;
+        activeListen = 0;
+        try {
+            ports.stopListening();
+            return true;
+        } catch (RuntimeException e) {
+            abort("MIC_STOP");
+            return false;
+        }
+    }
+    public void resumeInput() {
+        if (waitingForSpeech() && activeListen == 0) listen();
+    }
+    public void chooseSpeaker(boolean owner) {
+        if (pauseInput() && session.chooseSpeaker(owner)) resumeInput();
+    }
     public void finalSpeech(long token, String text) {
         if (activeListen == 0 || token != activeListen) return;
         activeListen = 0;

@@ -18,6 +18,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 import kz.translator.core.DialogueLanguages;
@@ -33,6 +34,7 @@ final class LocalTranslation implements AutoCloseable {
     private final File model;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final AtomicLong generation = new AtomicLong();
     private LlmInference engine;
 
     LocalTranslation(Context context, File model) {
@@ -101,11 +103,14 @@ final class LocalTranslation implements AutoCloseable {
         return LlmInference.createFromOptions(context, LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(file.getAbsolutePath())
                 .setMaxTokens(1536)
+                .setPreferredBackend(LlmInference.Backend.CPU)
                 .build());
     }
 
     void translate(String source, String target, String text, Consumer<String> callback) {
+        long ticket = generation.get();
         worker.execute(() -> {
+            if (generation.get() != ticket) return;
             String output = null;
             try {
                 if (source != null && text.length() <= MAX_UTTERANCE_LENGTH) {
@@ -127,8 +132,14 @@ final class LocalTranslation implements AutoCloseable {
                 closeEngine();
             }
             String result = output;
-            main.post(() -> callback.accept(result));
+            main.post(() -> {
+                if (generation.get() == ticket) callback.accept(result);
+            });
         });
+    }
+
+    void cancelPending() {
+        generation.incrementAndGet();
     }
 
     private void closeEngine() {

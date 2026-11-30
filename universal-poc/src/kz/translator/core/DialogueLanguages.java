@@ -64,6 +64,10 @@ public final class DialogueLanguages {
         };
     }
 
+    public static boolean repeatCommand(String text) {
+        return "повтори перевод".equals(normalize(text));
+    }
+
     public static boolean stopCommand(String text) {
         return "останови перевод".equals(normalize(text));
     }

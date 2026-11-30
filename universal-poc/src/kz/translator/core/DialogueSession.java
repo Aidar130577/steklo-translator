@@ -19,6 +19,12 @@ public final class DialogueSession {
     public synchronized void stop() {
         generation++; pending = null; target = null; state = State.IDLE;
     }
+    public synchronized boolean chooseSpeaker(boolean owner) {
+        if (state != State.LISTEN_OWNER && state != State.LISTEN_PEER) return false;
+        ownerTurn = owner;
+        state = owner ? State.LISTEN_OWNER : State.LISTEN_PEER;
+        return true;
+    }
     public synchronized Ticket acceptFinalSpeech() {
         if (state != State.LISTEN_OWNER && state != State.LISTEN_PEER) return null;
         pending = new Ticket(generation, ++segment, ownerTurn ? "ru" : "auto", ownerTurn ? target : "ru");

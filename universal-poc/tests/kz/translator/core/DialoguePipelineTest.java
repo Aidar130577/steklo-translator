@@ -28,6 +28,14 @@ public final class DialoguePipelineTest {
         p.translated(second,"привет"); check(f.speaking);
         p.failed(second,"TTS_ERROR"); check(p.state()==DialogueSession.State.IDLE && !f.mic && !f.speaking && f.error.equals("TTS_ERROR"));
         p.start("kk"); p.translated(second,"stale"); check(f.mic && f.speeches==2);
+        long pausedToken = f.token;
+        check(p.pauseInput() && !f.mic);
+        p.finalSpeech(pausedToken, "stale");
+        check(f.translations == 2 && !f.mic);
+        p.resumeInput();
+        check(f.mic && f.token != pausedToken && f.hint.equals("ru"));
+        p.chooseSpeaker(false);
+        check(f.mic && f.hint.equals("auto"));
         f.failStop=true; p.finalSpeech(f.token,"test"); check(!f.mic && p.state()==DialogueSession.State.IDLE && f.error.equals("MIC_STOP"));
         System.out.println("PASS: " + checks + " checks");
     }

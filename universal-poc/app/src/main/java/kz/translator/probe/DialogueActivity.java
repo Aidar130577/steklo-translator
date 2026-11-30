@@ -42,6 +42,13 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private boolean visible;
     private boolean destroyed;
     private String detectedLanguage;
+    private String lastText;
+    private String lastLanguage;
+    private long voiceEngineId;
+    private boolean reopenVoiceEngine;
+    private Button resume;
+    private Button switchTurn;
+    private Button repeat;
     private TextView status;
     private TextView transcript;
     private Button start;
@@ -64,9 +71,16 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         start = addButton(panel, "Начать разговор", this::requestStart);
         addButton(panel, "Остановить", () -> {
             pipeline.stop();
-            transcript.setText("");
+            clearDialogue();
             status.setText("Разговор остановлен.");
         });
+        resume = addButton(panel, "Повторить реплику", pipeline::resumeInput);
+        switchTurn = addButton(panel, "Сменить очередь", () -> {
+            if (utterance == null) pipeline.chooseSpeaker(pipeline.state() == DialogueSession.State.LISTEN_PEER);
+        });
+        repeat = addButton(panel, "Повторить перевод", this::repeatTranslation);
+        addButton(panel, "Офлайн-голоса", this::showVoiceSetup);
+        updateTurnControls(false);
         model = addButton(panel, "Выбрать скачанный файл модели", this::pickModel);
         download = addButton(panel, "Скачать модель (555 МБ)", () -> openLink(LocalTranslation.MODEL_URL));
         transcript = new TextView(this);
@@ -76,11 +90,57 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         scroll.addView(panel);
         setContentView(scroll);
         refreshModelControls();
+        initializeVoiceEngine();
+    }
+
+    private void initializeVoiceEngine() {
+        long engineId = ++voiceEngineId;
+        voiceReady = false;
+        if (tts != null) tts.shutdown();
         tts = new TextToSpeech(this, result -> main.post(() -> {
-            if (destroyed) return;
+            if (destroyed || engineId != voiceEngineId) return;
             voiceReady = result == TextToSpeech.SUCCESS;
             if (voiceReady) setSpeechListener();
         }));
+    }
+
+    private void showVoiceSetup() {
+        new android.app.AlertDialog.Builder(this)
+                .setMessage("Выберите установленный офлайн-голос в настройках Android. Если нужного языка нет, можно установить бесплатный eSpeak NG и выбрать его как движок синтеза речи.")
+                .setPositiveButton("Настройки Android", (dialog, which) -> {
+                    try {
+                        startActivity(new Intent("com.android.settings.TTS_SETTINGS"));
+                        reopenVoiceEngine = true;
+                    } catch (android.content.ActivityNotFoundException e) {
+                        status.setText("Откройте настройки синтеза речи через настройки Android.");
+                    }
+                })
+                .setNeutralButton("Скачать eSpeak NG", (dialog, which) -> openLink(
+                        "https://github.com/espeak-ng/espeak-ng/releases/tag/1.52.0"))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void updateTurnControls(boolean paused) {
+        boolean listening = pipeline.state() == DialogueSession.State.LISTEN_OWNER
+                || pipeline.state() == DialogueSession.State.LISTEN_PEER;
+        resume.setVisibility(paused ? View.VISIBLE : View.GONE);
+        switchTurn.setVisibility(listening && utterance == null ? View.VISIBLE : View.GONE);
+        repeat.setVisibility(listening && utterance == null && lastText != null ? View.VISIBLE : View.GONE);
+    }
+
+    private void clearDialogue() {
+        lastText = null;
+        lastLanguage = null;
+        transcript.setText("");
+        updateTurnControls(false);
+    }
+
+    private void repeatTranslation() {
+        if (utterance != null || lastText == null || !pipeline.pauseInput()) return;
+        status.setText("Повторяю перевод…");
+        play(lastText, lastLanguage, pipeline::resumeInput);
+        updateTurnControls(false);
     }
 
     private Button addButton(LinearLayout panel, String label, Runnable action) {
@@ -142,6 +202,10 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     protected void onStart() {
         super.onStart();
         visible = true;
+        if (reopenVoiceEngine) {
+            reopenVoiceEngine = false;
+            initializeVoiceEngine();
+        }
         if (!importing) refreshModelControls();
     }
 
@@ -149,7 +213,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     protected void onStop() {
         visible = false;
         pipeline.stop();
-        transcript.setText("");
+        clearDialogue();
         if (!importing) refreshModelControls();
         super.onStop();
     }
@@ -188,7 +252,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private void selectTarget() {
         if (!visible) return;
         pipeline.stop();
-        transcript.setText("");
+        clearDialogue();
         status.setText("Скажите: «Переводи на китайский», «на английский» или «на казахский».");
         play("На какой язык переводить?", "ru", () -> speech.listen(choice -> {
             stopListening();
@@ -215,25 +279,33 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     @Override
     public void listen(long token, String sourceHint) {
         boolean peer = "auto".equals(sourceHint);
+        updateTurnControls(false);
         status.setText(peer ? "Слушаю собеседника…" : "Говорите по-русски…");
         speech.listen(result -> {
             String text = result == null ? null : result.text();
             detectedLanguage = result == null ? null : result.language();
             if (!peer && text != null && !"ru".equals(detectedLanguage)) {
-                pipeline.listenFailed(token);
-                status.setText("На своей очереди говорите по-русски.");
+                if (pipeline.pauseInput()) {
+                    updateTurnControls(true);
+                    status.setText("На своей очереди говорите по-русски.");
+                }
                 return;
             }
             if (!peer && text != null) {
                 if (DialogueLanguages.stopCommand(text)) {
                     pipeline.stop();
-                    transcript.setText("");
+                    clearDialogue();
                     status.setText("Разговор остановлен.");
+                    return;
+                }
+                if (DialogueLanguages.repeatCommand(text) && lastText != null) {
+                    repeatTranslation();
                     return;
                 }
                 String selected = DialogueLanguages.targetCommand(text, false);
                 if (selected != null) {
                     pipeline.stop();
+                    clearDialogue();
                     if (localVoice(selected) == null) {
                         status.setText("Офлайн-голос для выбранного языка недоступен.");
                     } else {
@@ -243,13 +315,17 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
                 }
             }
             if (peer && text != null && detectedLanguage == null) {
-                pipeline.listenFailed(token);
-                status.setText("Язык ответа не определён. Начните разговор заново и говорите полными фразами.");
+                if (pipeline.pauseInput()) {
+                    updateTurnControls(true);
+                    status.setText("Язык ответа не определён. Повторите полной фразой.");
+                }
                 return;
             }
             if (text == null) {
-                pipeline.listenFailed(token);
-                status.setText("Речь не распознана. Нажмите «Начать разговор», чтобы повторить.");
+                if (pipeline.pauseInput()) {
+                    updateTurnControls(true);
+                    status.setText("Речь не распознана. Повторите реплику.");
+                }
                 return;
             }
             pipeline.finalSpeech(token, text);
@@ -264,6 +340,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     @Override
     public void translate(DialogueSession.Ticket ticket, String text) {
         String source = "auto".equals(ticket.sourceHint()) ? detectedLanguage : ticket.sourceHint();
+        updateTurnControls(false);
         status.setText("Перевожу…");
         transcript.setText(text);
         translation.translate(source, ticket.target(), text, output -> {
@@ -276,7 +353,11 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     public void speak(DialogueSession.Ticket ticket, String translatedText) {
         status.setText("Озвучиваю перевод…");
         transcript.setText(translatedText);
-        play(translatedText, ticket.target(), () -> pipeline.spoken(ticket));
+        play(translatedText, ticket.target(), () -> {
+            lastText = translatedText;
+            lastLanguage = ticket.target();
+            pipeline.spoken(ticket);
+        });
     }
 
     private Voice localVoice(String language) {
@@ -338,6 +419,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     @Override
     public void cancelAll() {
         clearSpeech();
+        translation.cancelPending();
         try {
             stopListening();
         } finally {
@@ -347,6 +429,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
 
     @Override
     public void error(String code) {
+        updateTurnControls(false);
         status.setText(switch (code) {
             case "LISTEN_FAILURE" -> "Локальное распознавание недоступно. Проверьте разрешение на микрофон и повторите.";
             case "TRANSLATION_FAILURE" -> "Модель не смогла перевести фразу. Попробуйте более короткую реплику.";

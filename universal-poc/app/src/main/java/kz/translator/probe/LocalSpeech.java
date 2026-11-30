@@ -149,9 +149,7 @@ final class LocalSpeech implements AutoCloseable {
 
         private synchronized void cancel() {
             cancelled = true;
-            if (microphone != null && microphone.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
-                microphone.stop();
-            }
+            release();
         }
 
         private synchronized void release() {
@@ -162,6 +160,10 @@ final class LocalSpeech implements AutoCloseable {
                 microphone.release();
                 microphone = null;
             }
+        }
+
+        private synchronized int read(short[] frame) {
+            return microphone == null ? 0 : microphone.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING);
         }
 
         private float[] readPhrase() {
@@ -176,11 +178,10 @@ final class LocalSpeech implements AutoCloseable {
             boolean started = false;
 
             try {
-                AudioRecord input = startRecording();
-                if (input == null) return null;
+                if (startRecording() == null) return null;
                 long deadline = SystemClock.elapsedRealtime() + 12000;
                 while (!cancelled && used < MAX_SAMPLES && SystemClock.elapsedRealtime() < deadline) {
-                    int count = input.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING);
+                    int count = read(frame);
                     if (count < 0) {
                         if (cancelled) return null;
                         throw new IllegalStateException("Microphone read failed");
