@@ -31,7 +31,14 @@ jobs:
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueSessionTest
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialoguePipelineTest
       - name: Android SDK
-        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          fi
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
       - name: Build diagnostic APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify signature and record provenance
