@@ -13,5 +13,6 @@ android {
 dependencies {
  implementation "com.google.mediapipe:tasks-genai:0.10.27"
  implementation files(rootProject.file("build/whisper/sherpa.aar"))
+ implementation "com.alphacephei:vosk-android:0.3.75"
  implementation "org.jetbrains.kotlin:kotlin-stdlib:2.1.20"
 }

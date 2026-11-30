@@ -6,7 +6,7 @@ manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
 if [[ ! -x "$manager" ]]; then
   manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print -quit)"
 fi
-image='system-images;android-34;google_apis;x86_64'
+image='system-images;android-34;default;x86_64'
 "$manager" --sdk_root="$sdk" 'emulator' 'platform-tools' "$image"
 sudo chmod a+rw /dev/kvm
 printf 'no\n' | "$(dirname "$manager")/avdmanager" create avd -n translator_ci -k "$image" --force

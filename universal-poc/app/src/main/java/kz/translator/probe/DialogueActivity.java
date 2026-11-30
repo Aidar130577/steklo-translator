@@ -42,11 +42,14 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private boolean visible;
     private boolean destroyed;
     private String detectedLanguage;
+    private String target;
+    private String confirmedPeerLanguage;
     private String lastText;
     private String lastLanguage;
     private long voiceEngineId;
     private boolean reopenVoiceEngine;
     private Button resume;
+    private Button confirmPeerLanguage;
     private Button switchTurn;
     private Button repeat;
     private TextView status;
@@ -75,6 +78,10 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
             status.setText("Разговор остановлен.");
         });
         resume = addButton(panel, "Повторить реплику", pipeline::resumeInput);
+        confirmPeerLanguage = addButton(panel, "Использовать выбранный язык", () -> {
+            confirmedPeerLanguage = target;
+            pipeline.resumeInput();
+        });
         switchTurn = addButton(panel, "Сменить очередь", () -> {
             if (utterance == null) pipeline.chooseSpeaker(pipeline.state() == DialogueSession.State.LISTEN_PEER);
         });
@@ -82,7 +89,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         addButton(panel, "Офлайн-голоса", this::showVoiceSetup);
         updateTurnControls(false);
         model = addButton(panel, "Выбрать скачанный файл модели", this::pickModel);
-        download = addButton(panel, "Скачать модель (555 МБ)", () -> openLink(LocalTranslation.MODEL_URL));
+        download = addButton(panel, "Скачать модель (555 МБ)", this::showModelDownload);
         transcript = new TextView(this);
         transcript.setTextSize(19);
         panel.addView(transcript);
@@ -125,6 +132,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         boolean listening = pipeline.state() == DialogueSession.State.LISTEN_OWNER
                 || pipeline.state() == DialogueSession.State.LISTEN_PEER;
         resume.setVisibility(paused ? View.VISIBLE : View.GONE);
+        confirmPeerLanguage.setVisibility(View.GONE);
         switchTurn.setVisibility(listening && utterance == null ? View.VISIBLE : View.GONE);
         repeat.setVisibility(listening && utterance == null && lastText != null ? View.VISIBLE : View.GONE);
     }
@@ -132,6 +140,8 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     private void clearDialogue() {
         lastText = null;
         lastLanguage = null;
+        confirmedPeerLanguage = null;
+        target = null;
         transcript.setText("");
         updateTurnControls(false);
     }
@@ -161,6 +171,16 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         start.setEnabled(installed && !importing);
         status.setText(installed ? "Начните разговор и назовите язык по-русски."
                 : "Скачайте модель один раз и выберите файл .task. Затем перевод работает на телефоне.");
+    }
+
+    private void showModelDownload() {
+        new android.app.AlertDialog.Builder(this)
+                .setMessage("Для скачивания модели войдите в бесплатный аккаунт Hugging Face и примите условия Gemma. Затем скачайте файл и выберите его в приложении.")
+                .setNeutralButton("Страница модели", (dialog, which) ->
+                        openLink("https://huggingface.co/litert-community/Gemma3-1B-IT"))
+                .setPositiveButton("Скачать файл", (dialog, which) -> openLink(LocalTranslation.MODEL_URL))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void openLink(String link) {
@@ -254,7 +274,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         pipeline.stop();
         clearDialogue();
         status.setText("Скажите: «Переводи на китайский», «на английский» или «на казахский».");
-        play("На какой язык переводить?", "ru", () -> speech.listen(choice -> {
+        play("На какой язык переводить?", "ru", () -> speech.listen("ru", choice -> {
             stopListening();
             String selected = choice == null || !"ru".equals(choice.language())
                     ? null : DialogueLanguages.targetCommand(choice.text(), true);
@@ -272,6 +292,7 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
     }
 
     private void begin(String selected) {
+        target = selected;
         status.setText(DialogueLanguages.name(selected));
         play(DialogueLanguages.name(selected), "ru", () -> pipeline.start(selected));
     }
@@ -281,7 +302,9 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         boolean peer = "auto".equals(sourceHint);
         updateTurnControls(false);
         status.setText(peer ? "Слушаю собеседника…" : "Говорите по-русски…");
-        speech.listen(result -> {
+        String hint = peer ? confirmedPeerLanguage : "ru";
+        confirmedPeerLanguage = null;
+        speech.listen(hint, result -> {
             String text = result == null ? null : result.text();
             detectedLanguage = result == null ? null : result.language();
             if (!peer && text != null && !"ru".equals(detectedLanguage)) {
@@ -317,7 +340,9 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
             if (peer && text != null && detectedLanguage == null) {
                 if (pipeline.pauseInput()) {
                     updateTurnControls(true);
-                    status.setText("Язык ответа не определён. Повторите полной фразой.");
+                    status.setText("Повторите полной фразой или подтвердите язык ответа.");
+                    confirmPeerLanguage.setText("Ответ: " + DialogueLanguages.name(target));
+                    confirmPeerLanguage.setVisibility(View.VISIBLE);
                 }
                 return;
             }

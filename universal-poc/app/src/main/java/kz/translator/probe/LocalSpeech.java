@@ -16,7 +16,13 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
 import com.k2fsa.sherpa.onnx.OfflineStream;
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig;
 
+import java.io.IOException;
 import java.util.Arrays;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.StorageService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -24,6 +30,7 @@ import java.util.function.Consumer;
 import kz.translator.core.DialogueLanguages;
 
 final class LocalSpeech implements AutoCloseable {
+    private static final String KAZAKH_MODEL = "vosk-model-small-kz-0.42";
     private static final int RATE = 16000;
     private static final int FRAME = RATE / 50;
     private static final int PRE_ROLL = 12 * FRAME;
@@ -37,27 +44,26 @@ final class LocalSpeech implements AutoCloseable {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private OfflineRecognizer recognizer;
+    private Model kazakh;
     private Capture current;
 
     LocalSpeech(Context context) {
         this.context = context.getApplicationContext();
     }
 
-    void listen(Consumer<Utterance> result, Runnable failure) {
+    void listen(String hint, Consumer<Utterance> result, Runnable failure) {
         stop();
         Capture capture = new Capture();
         current = capture;
         worker.execute(() -> {
             try {
                 if (capture.cancelled) return;
-                if (recognizer == null) recognizer = openRecognizer();
-                if (capture.cancelled) return;
                 float[] audio = capture.readPhrase();
                 Utterance output = null;
                 if (audio != null) {
                     try {
                         if (capture.cancelled) return;
-                        output = transcribe(audio);
+                        output = transcribe(audio, hint);
                     } finally {
                         Arrays.fill(audio, 0f);
                     }
@@ -66,7 +72,7 @@ final class LocalSpeech implements AutoCloseable {
                 main.post(() -> {
                     if (current == capture) result.accept(utterance);
                 });
-            } catch (RuntimeException | LinkageError e) {
+            } catch (IOException | JSONException | RuntimeException | LinkageError e) {
                 main.post(() -> {
                     if (current == capture) failure.run();
                 });
@@ -76,29 +82,51 @@ final class LocalSpeech implements AutoCloseable {
 
     private OfflineRecognizer openRecognizer() {
         OfflineWhisperModelConfig whisper = new OfflineWhisperModelConfig();
-        whisper.setEncoder("tiny-encoder.int8.onnx");
-        whisper.setDecoder("tiny-decoder.int8.onnx");
+        whisper.setEncoder("base-encoder.int8.onnx");
+        whisper.setDecoder("base-decoder.int8.onnx");
         whisper.setLanguage("");
         OfflineModelConfig model = new OfflineModelConfig();
         model.setWhisper(whisper);
-        model.setTokens("tiny-tokens.txt");
+        model.setTokens("base-tokens.txt");
         model.setNumThreads(2);
         OfflineRecognizerConfig config = new OfflineRecognizerConfig();
         config.setModelConfig(model);
         return new OfflineRecognizer(context.getAssets(), config);
     }
 
-    private Utterance transcribe(float[] audio) {
+    private Utterance transcribe(float[] audio, String hint) throws IOException, JSONException {
+        if ("kk".equals(hint)) return transcribeKazakh(audio);
+        if (recognizer == null) recognizer = openRecognizer();
         OfflineStream stream = recognizer.createStream();
         try {
+            if (hint != null) stream.setOption("language", hint);
+            stream.setOption("max_tokens_per_second", "12");
             stream.acceptWaveform(audio, RATE);
             recognizer.decode(stream);
             var result = recognizer.getResult(stream);
             String tag = result.getLang().replace("<|", "").replace("|>", "");
+            String language = DialogueLanguages.fromTag(tag);
+            if ("kk".equals(language)) return transcribeKazakh(audio);
             String text = result.getText().trim();
-            return text.isEmpty() ? null : new Utterance(text, DialogueLanguages.fromTag(tag));
+            return text.isEmpty() ? null : new Utterance(text, language);
         } finally {
             stream.release();
+        }
+    }
+
+    private Utterance transcribeKazakh(float[] audio) throws IOException, JSONException {
+        if (kazakh == null) {
+            String path = StorageService.sync(context, KAZAKH_MODEL, "speech-models");
+            kazakh = new Model(path);
+        }
+        short[] pcm = new short[audio.length];
+        for (int i = 0; i < audio.length; i++) pcm[i] = (short) (audio[i] * 32768f);
+        try (Recognizer decoder = new Recognizer(kazakh, RATE)) {
+            decoder.acceptWaveForm(pcm, pcm.length);
+            String text = new JSONObject(decoder.getFinalResult()).optString("text").trim();
+            return text.isEmpty() ? null : new Utterance(text, "kk");
+        } finally {
+            Arrays.fill(pcm, (short) 0);
         }
     }
 
@@ -113,6 +141,7 @@ final class LocalSpeech implements AutoCloseable {
         stop();
         worker.execute(() -> {
             if (recognizer != null) recognizer.release();
+            if (kazakh != null) kazakh.close();
         });
         worker.shutdown();
     }

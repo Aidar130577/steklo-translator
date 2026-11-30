@@ -40,8 +40,8 @@ jobs:
           fi
           test -x "$manager"
           "$manager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
-      - name: Prepare local Whisper runtime and weights
-        run: bash tools/prepare-whisper.sh
+      - name: Prepare local speech engines and weights
+        run: bash tools/prepare-speech-models.sh
       - name: Build Android APK
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify signature and record provenance
@@ -63,8 +63,6 @@ jobs:
             fi
             exit "$status"
           fi
-      - name: Android 14 install and launcher smoke test
-        run: bash tools/smoke-android.sh
       - uses: actions/upload-artifact@v4
         with:
           name: universal-probe-${{ github.sha }}
@@ -74,3 +72,5 @@ jobs:
             universal-poc/app/build/outputs/apk/debug/COMMIT.txt
           if-no-files-found: error
           retention-days: 7
+      - name: Android 14 install and launcher smoke test
+        run: bash tools/smoke-android.sh
