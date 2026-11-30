@@ -27,8 +27,9 @@ jobs:
       - name: Java dialogue regression
         run: |
           mkdir -p "$RUNNER_TEMP/dialogue-tests"
-          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/dialogue-tests" src/kz/translator/core/DialogueSession.java tests/kz/translator/core/DialogueSessionTest.java
+          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/dialogue-tests" src/kz/translator/core/DialogueSession.java src/kz/translator/core/DialoguePipeline.java tests/kz/translator/core/DialogueSessionTest.java tests/kz/translator/core/DialoguePipelineTest.java
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueSessionTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialoguePipelineTest
       - name: Android SDK
         run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
       - name: Build diagnostic APK
