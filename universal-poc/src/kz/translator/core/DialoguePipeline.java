@@ -24,7 +24,7 @@ public final class DialoguePipeline {
     }
     public DialogueSession.State state() { return session.state(); }
     public void start(String target) {
-        if (!java.util.Set.of("zh", "en", "kk").contains(target == null ? "" : target))
+        if (!("zh".equals(target) || "en".equals(target) || "kk".equals(target)))
             throw new IllegalArgumentException("Unsupported target");
         stop();
         session.start(target);
@@ -50,7 +50,7 @@ public final class DialoguePipeline {
         activeListen = 0;
         try { ports.stopListening(); }
         catch (RuntimeException e) { abort("MIC_STOP"); return; }
-        if (text == null || text.isBlank()) { listen(); return; }
+        if (text == null || text.trim().isEmpty()) { listen(); return; }
         activeTicket = session.acceptFinalSpeech();
         if (activeTicket == null) { abort("SESSION_STATE"); return; }
         try { ports.translate(activeTicket, text); }
@@ -61,7 +61,7 @@ public final class DialoguePipeline {
     }
     public void translated(DialogueSession.Ticket ticket, String text) {
         if (!matches(ticket) || state() != DialogueSession.State.TRANSLATING) return;
-        if (text == null || text.isBlank()) { failed(ticket, "EMPTY_TRANSLATION"); return; }
+        if (text == null || text.trim().isEmpty()) { failed(ticket, "EMPTY_TRANSLATION"); return; }
         if (!session.translationReady(ticket)) return;
         try { ports.speak(ticket, text); }
         catch (RuntimeException e) { abort("SPEAK_START"); }
