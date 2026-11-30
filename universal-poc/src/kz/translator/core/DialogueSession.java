@@ -11,7 +11,7 @@ public final class DialogueSession {
     private Ticket pending;
     public synchronized State state() { return state; }
     public synchronized void start(String language) {
-        if (language == null || language.isBlank() || language.equalsIgnoreCase("auto"))
+        if (language == null || language.trim().isEmpty() || language.equalsIgnoreCase("auto"))
             throw new IllegalArgumentException("Explicit target language required");
         generation++; segment = 0; target = language; pending = null;
         ownerTurn = true; state = State.LISTEN_OWNER;
