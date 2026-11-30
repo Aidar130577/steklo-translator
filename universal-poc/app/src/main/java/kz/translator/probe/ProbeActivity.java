@@ -14,7 +14,7 @@ public final class ProbeActivity extends Activity {
  @Override public void onCreate(Bundle b) {
  super.onCreate(b);
  if(b!=null){uid=b.getInt("uid");pending=b.getBoolean("pending");}
- LinearLayout l=new LinearLayout(this); l.setOrientation(1); l.setPadding(24,24,24,24);
+ LinearLayout l=new LinearLayout(this); l.setOrientation(LinearLayout.VERTICAL); l.setPadding(24,24,24,24);
  status=new TextView(this); status.setTextSize(20); status.setText("Проверка звука: выберите приложение, разрешите захват, откройте видео. Только измерения, без записи речи."); l.addView(status);
  add(l,"YouTube","com.google.android.youtube"); add(l,"TikTok","com.zhiliaoapp.musically"); add(l,"TikTok (другая версия)","com.ss.android.ugc.trill");
  Button stop=new Button(this); stop.setText("Остановить"); stop.setOnClickListener(v->stopService(new Intent(this,ProbeService.class))); l.addView(stop);
