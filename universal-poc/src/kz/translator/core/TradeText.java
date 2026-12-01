@@ -44,6 +44,8 @@ public final class TradeText {
 
     public static boolean preservesTradeValues(String source, String result) {
         if (!preservesDigits(source, result)) return false;
+        // Conservative guard: reject reordered trade values rather than silently swapping price and quantity.
+        if (!orderedNumbers(source).equals(orderedNumbers(result))) return false;
         for (Pattern unit : UNITS) {
             if (unit.matcher(source).find() && !unit.matcher(result).find()) return false;
         }
@@ -51,6 +53,12 @@ public final class TradeText {
     }
 
     private static List<String> numbers(String text) {
+        List<String> result = orderedNumbers(text);
+        Collections.sort(result);
+        return result;
+    }
+
+    private static List<String> orderedNumbers(String text) {
         var matcher = NUMBERS.matcher(Normalizer.normalize(text, Normalizer.Form.NFKC));
         List<String> result = new ArrayList<>();
         while (matcher.find()) {
@@ -58,7 +66,6 @@ public final class TradeText {
             result.add(GROUPED.matcher(value).matches() ? value.replaceAll("[^0-9]", "")
                     : value.replace(',', '.'));
         }
-        Collections.sort(result);
         return result;
     }
 }
