@@ -46,7 +46,7 @@ jobs:
       - name: Prepare local speech engines and weights
         run: bash tools/prepare-speech-models.sh
       - name: Build Android APK
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Verify signature and record provenance
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -83,8 +83,10 @@ jobs:
             universal-poc/app/build/outputs/apk/debug/COMMIT.txt
           if-no-files-found: error
           retention-days: 7
-      - name: Android 14 install and launcher smoke test
-        run: bash tools/smoke-android.sh
+      - name: Download pinned commercial test models
+        run: python3 tools/fetch-translation-fixtures.py "$RUNNER_TEMP/commercial-fixtures"
+      - name: Android 14 offline install, UI and native translation tests
+        run: ANDROID_TEST_MODELS="$RUNNER_TEMP/commercial-fixtures" bash tools/smoke-android.sh
       - name: Android 13 offline install and launcher smoke test
         env:
           ANDROID_API: '33'

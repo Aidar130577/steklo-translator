@@ -94,3 +94,18 @@ assert_label 'Скачать модель перевода'
 tap_label 'Личный словарь'
 assert_label 'Сохранить'
 echo 'PASS: video, screen setup, voice setup and personal dictionary views'
+
+if [[ "${ANDROID_TEST_MODELS:-}" != "" ]]; then
+  testapk=app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+  package=kz.translator.dialogue.v04
+  "$adb" install "$testapk"
+  "$adb" shell run-as "$package" mkdir -p files/commercial-smoke
+  for path in "$ANDROID_TEST_MODELS"/*; do
+    filename="${path##*/}"
+    [[ "$filename" =~ ^[A-Za-z0-9._-]+$ ]]
+    "$adb" shell -T "run-as $package sh -c 'cat > files/commercial-smoke/$filename'" < "$path"
+  done
+  test_result="$("$adb" shell am instrument -w "$package.test/kz.translator.probe.CommercialInstrumentation")"
+  printf '%s\n' "$test_result"
+  [[ "$test_result" == *'PASS: six offline routes and missing-model recovery on Android'* ]]
+fi
