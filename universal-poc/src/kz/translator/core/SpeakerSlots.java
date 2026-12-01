@@ -38,7 +38,7 @@ public final class SpeakerSlots {
 
     private static double dot(float[] left, float[] right) {
         double value = 0;
-        for (int i = 0; i < left.length; i++) value += left[i] * right[i];
+        for (int i = 0; i < left.length; i++) value += (double) left[i] * right[i];
         return value;
     }
 
