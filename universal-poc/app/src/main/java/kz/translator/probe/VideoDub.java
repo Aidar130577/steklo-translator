@@ -77,6 +77,7 @@ final class VideoDub implements AutoCloseable {
             return;
         }
         long captured = SystemClock.elapsedRealtime();
+        float sourceSeconds = samples.length / 16000f;
         main.post(() -> {
             if (closed) {
                 Arrays.fill(samples, 0f);
@@ -94,7 +95,7 @@ final class VideoDub implements AutoCloseable {
                     return;
                 }
                 translation.translate(utterance.language(), "ru", utterance.text(),
-                        result -> deliver(result, captured, segment.speaker()));
+                        result -> deliver(result, captured, segment.speaker(), sourceSeconds));
             });
         });
     }
@@ -103,7 +104,7 @@ final class VideoDub implements AutoCloseable {
         return SystemClock.elapsedRealtime() - captured > STALE_MS;
     }
 
-    private void deliver(String text, long captured, int speaker) {
+    private void deliver(String text, long captured, int speaker, float sourceSeconds) {
         if (closed) return;
         if (text == null || text.trim().isEmpty() || expired(captured)) {
             busy.set(false);
@@ -120,7 +121,10 @@ final class VideoDub implements AutoCloseable {
             busy.set(false);
             return;
         }
-        tts.setPitch(voiceIndex == 0 ? 1f : 0.84f);
+        tts.setPitch(voiceIndex == 0 ? 1f : 0.92f);
+        int words = text.trim().split("\\s+").length;
+        float rate = words / Math.max(1f, sourceSeconds) / 2.5f;
+        tts.setSpeechRate(Math.max(0.92f, Math.min(1.18f, rate)));
         playing = Long.toString(++sequence);
         if (tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, playing) == TextToSpeech.ERROR) {
             finished(playing);

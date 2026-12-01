@@ -36,6 +36,12 @@ for attempt in {1..90}; do
 done
 test "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
 "$adb" shell input keyevent 82
+"$adb" shell svc wifi disable
+"$adb" shell svc data disable
+if "$adb" shell pm path com.google.android.gms | grep -q '^package:'; then
+  echo 'Expected AOSP image without Google Play Services' >&2
+  exit 1
+fi
 "$adb" install app/build/outputs/apk/debug/app-debug.apk
 "$adb" shell am start -W -n kz.translator.dialogue.v04/kz.translator.probe.HomeActivity
 "$adb" shell uiautomator dump /sdcard/translator.xml

@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <llama.h>
+#include <ggml-backend.h>
 
 #include <memory>
 #include <mutex>
@@ -9,7 +10,7 @@
 extern "C" JNIEXPORT jlong JNICALL
 Java_kz_translator_probe_KazRush_open(JNIEnv *env, jclass, jstring filename) {
     static std::once_flag initialized;
-    std::call_once(initialized, [] { llama_backend_init(); });
+    std::call_once(initialized, [] { llama_backend_init(); ggml_backend_load_all(); });
     const char *path = env->GetStringUTFChars(filename, nullptr);
     if (!path) return 0;
     auto params = llama_model_default_params();

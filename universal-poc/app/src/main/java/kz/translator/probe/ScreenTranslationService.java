@@ -40,6 +40,11 @@ public final class ScreenTranslationService extends AccessibilityService {
     private TextRecognizer ocr;
     private int activeWindow = -1;
     private long generation;
+    private boolean autoScroll;
+    private final android.os.Handler updates = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable delayed = this::translatePage;
+    private final List<Rect> controls = new ArrayList<>();
+    private static final String PINDUODUO = "com.xunmeng.pinduoduo";
     private final LruCache<String, String> cache = new LruCache<>(48);
 
     @Override
@@ -55,10 +60,20 @@ public final class ScreenTranslationService extends AccessibilityService {
         CharSequence pkg = event.getPackageName();
         if (pkg != null && getPackageName().contentEquals(pkg)) return;
         int type = event.getEventType();
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                || (event.getWindowId() == activeWindow
-                && (type == AccessibilityEvent.TYPE_VIEW_SCROLLED
-                || (layer != null && type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)))) clear();
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            stopAutoScroll();
+            clear();
+        } else if (type == AccessibilityEvent.TYPE_VIEW_SCROLLED
+                && (event.getWindowId() == activeWindow || (autoScroll && PINDUODUO.contentEquals(pkg == null ? "" : pkg)))) {
+            clear(false);
+            if (autoScroll) {
+                updates.removeCallbacks(delayed);
+                updates.postDelayed(delayed, 280);
+            }
+        } else if (!autoScroll && event.getWindowId() == activeWindow
+                && layer != null && type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            clear();
+        }
         updateControl();
     }
 
@@ -112,6 +127,7 @@ public final class ScreenTranslationService extends AccessibilityService {
     private void updateControl() {
         AccessibilityNodeInfo root = foregroundRoot();
         if (root == null) {
+            stopAutoScroll();
             clear();
             if (control != null) {
                 windows.removeViewImmediate(control);
@@ -123,7 +139,14 @@ public final class ScreenTranslationService extends AccessibilityService {
         if (control != null) return;
         Button button = new Button(this);
         button.setText("Перевести");
-        button.setOnClickListener(v -> translatePage());
+        button.setOnClickListener(v -> {
+            if (autoScroll || activeWindow != -1) {
+                stopAutoScroll();
+                clear();
+                return;
+            }
+            translatePage();
+        });
         WindowManager.LayoutParams params = params(-2, dp(48), false);
         params.gravity = Gravity.TOP | Gravity.END;
         params.y = dp(28);
@@ -132,10 +155,7 @@ public final class ScreenTranslationService extends AccessibilityService {
     }
 
     private void translatePage() {
-        if (activeWindow != -1) {
-            clear();
-            return;
-        }
+        if (activeWindow != -1) return;
         if (!translation.installed()) {
             Toast.makeText(this, "Скачайте модель в режиме голосового перевода.", Toast.LENGTH_SHORT).show();
             return;
@@ -146,7 +166,10 @@ public final class ScreenTranslationService extends AccessibilityService {
         Scan scan = new Scan();
         Rect windowBounds = new Rect();
         CharSequence packageName = root.getPackageName();
-        boolean pinduoduo = packageName != null && "com.xunmeng.pinduoduo".contentEquals(packageName);
+        boolean pinduoduo = packageName != null && PINDUODUO.contentEquals(packageName);
+        autoScroll = pinduoduo;
+        if (control != null && autoScroll) control.setText("Остановить");
+        controls.clear();
         try {
             activeWindow = root.getWindowId();
             root.getBoundsInScreen(windowBounds);
@@ -222,7 +245,7 @@ public final class ScreenTranslationService extends AccessibilityService {
 
     private void unavailable(long ticket) {
         if (ticket != generation) return;
-        clear();
+        clear(!autoScroll);
         Toast.makeText(this, "Текст страницы недоступен для перевода.", Toast.LENGTH_SHORT).show();
     }
 
@@ -249,6 +272,11 @@ public final class ScreenTranslationService extends AccessibilityService {
                 || (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive())) {
             scan.sensitive = true;
             return;
+        }
+        if (node.isClickable() || node.isLongClickable()) {
+            Rect bounds = new Rect();
+            node.getBoundsInScreen(bounds);
+            if (!bounds.isEmpty()) controls.add(bounds);
         }
         if (items.size() < MAX_ITEMS && node.getText() != null) {
             String text = node.getText().toString().trim();
@@ -329,13 +357,39 @@ public final class ScreenTranslationService extends AccessibilityService {
         label.setBackgroundColor(0xdd17202a);
         label.setPadding(dp(4), dp(2), dp(4), dp(2));
         label.setMaxLines(2);
-        int x = Math.max(0, item.bounds().left - position[0]);
-        int y = Math.max(0, item.bounds().bottom - position[1]);
-        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
-                Math.max(dp(100), Math.min(dp(240), item.bounds().width())), -2, Gravity.TOP | Gravity.LEFT);
+        int width = Math.max(dp(100), Math.min(dp(240), item.bounds().width()));
+        if (layer.getWidth() == 0 || layer.getHeight() == 0) {
+            FrameLayout current = layer;
+            layer.post(() -> {
+                if (layer == current && current.getWidth() > 0) show(item, result);
+            });
+            return;
+        }
+        label.measure(android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.UNSPECIFIED);
+        int height = label.getMeasuredHeight();
+        int x = Math.max(0, Math.min(layer.getWidth() - width, item.bounds().left - position[0]));
+        int y = item.bounds().bottom - position[1];
+        if (!fits(x, y, width, height, position)) y = item.bounds().top - position[1] - height;
+        if (!fits(x, y, width, height, position)) return;
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(width, -2, Gravity.TOP | Gravity.LEFT);
         p.leftMargin = x;
         p.topMargin = y;
         layer.addView(label, p);
+    }
+
+    private boolean fits(int x, int y, int width, int height, int[] origin) {
+        if (y < 0 || y + height > layer.getHeight()) return false;
+        Rect rect = new Rect(x + origin[0], y + origin[1], x + origin[0] + width, y + origin[1] + height);
+        for (Rect button : controls) if (Rect.intersects(button, rect)) return false;
+        if (control != null) {
+            Rect button = new Rect();
+            int[] p = new int[2];
+            control.getLocationOnScreen(p);
+            button.set(p[0], p[1], p[0] + control.getWidth(), p[1] + control.getHeight());
+            if (Rect.intersects(button, rect)) return false;
+        }
+        return true;
     }
 
     private WindowManager.LayoutParams params(int width, int height, boolean passthrough) {
@@ -349,26 +403,43 @@ public final class ScreenTranslationService extends AccessibilityService {
         return Math.round(value * getResources().getDisplayMetrics().density);
     }
 
+    private void stopAutoScroll() {
+        if (autoScroll && activeWindow == -1 && translation != null) translation.releaseMemory();
+        autoScroll = false;
+        updates.removeCallbacks(delayed);
+        if (control != null) control.setText("Перевести");
+    }
+
     private void clear() {
-        if (activeWindow == -1) return;
+        clear(true);
+    }
+
+    private void clear(boolean release) {
+        if (activeWindow == -1) {
+            if (release && autoScroll) translation.releaseMemory();
+            return;
+        }
         generation++;
         activeWindow = -1;
-        translation.releaseMemory();
+        if (release) translation.releaseMemory();
+        else translation.cancelPending();
         if (layer != null) {
             windows.removeViewImmediate(layer);
             layer = null;
         }
-        cache.evictAll();
+        if (release) cache.evictAll();
     }
 
     @Override
     public void onInterrupt() {
+        stopAutoScroll();
         clear();
     }
 
     @Override
     public void onDestroy() {
-        clear();
+        stopAutoScroll();
+        if (translation != null) clear();
         if (control != null) windows.removeViewImmediate(control);
         if (translation != null) translation.close();
         if (ocr != null) ocr.close();

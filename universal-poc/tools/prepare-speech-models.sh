@@ -29,6 +29,7 @@ SUMS
 )
 output=build/whisper
 mkdir -p "$output/assets"
+rm -f -- "$output/assets/nllb-tokenizer.json" "$output/assets/nllb-NOTICE.txt"
 mv "$scratch/sherpa.aar" "$output/sherpa.aar"
 tar -xjf "$scratch/whisper.tar.bz2" -C "$output/assets" --strip-components=1 \
   sherpa-onnx-whisper-base/base-encoder.int8.onnx \
