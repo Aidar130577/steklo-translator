@@ -47,7 +47,7 @@ public final class TradeText {
         // Conservative guard: reject reordered trade values rather than silently swapping price and quantity.
         if (!orderedNumbers(source).equals(orderedNumbers(result))) return false;
         for (Pattern unit : UNITS) {
-            if (unit.matcher(source).find() && !unit.matcher(result).find()) return false;
+            if (unit.matcher(source).find() != unit.matcher(result).find()) return false;
         }
         return true;
     }
