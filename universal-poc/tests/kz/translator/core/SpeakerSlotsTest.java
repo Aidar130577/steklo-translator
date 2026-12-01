@@ -10,7 +10,12 @@ public final class SpeakerSlotsTest {
         expect(1, slots.assign(new float[]{0.15f, 0.95f}));
         slots.clear();
         expect(0, slots.assign(new float[]{0.15f, 0.95f}));
-        System.out.println("PASS: 6 speaker slot checks");
+        slots.clear();
+        expect(0, slots.assign(new float[]{Float.MAX_VALUE, 0}));
+        expect(1, slots.assign(new float[]{0, Float.MAX_VALUE}));
+        expect(0, slots.assign(new float[]{Float.MAX_VALUE, 0}));
+        expect(1, slots.assign(new float[]{0, Float.MAX_VALUE}));
+        System.out.println("PASS: 10 speaker slot checks");
     }
 
     private static void expect(int expected, int actual) {
