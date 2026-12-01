@@ -27,6 +27,7 @@ public final class DialogueLanguages {
     }
 
     private static String normalize(String text) {
+        if (text == null) return "";
         return text.trim().toLowerCase(Locale.ROOT).replaceAll("[.!?…]+$", "").trim()
                 .replaceAll("\\s+", " ");
     }
