@@ -23,23 +23,49 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
 final class LocalTranslation implements AutoCloseable {
-    private static final String MODEL_BASE = "https://huggingface.co/Xenova/nllb-200-distilled-600M/resolve/"
-            + "261c31d1a5732c67cdd16d80e8d6088507c7ccea/onnx/";
-    static final String MODEL_PAGE = "https://huggingface.co/facebook/nllb-200-distilled-600M";
+    static final String MODEL_PAGE = "https://github.com/Aidar130577/steklo-translator/blob/feature/universal-translator-v01/universal-poc/README.md";
 
     enum ModelFile {
-        ENCODER("encoder_model_quantized.onnx", 419120483,
-                "5cde664eacba07a62f198857ec6c06e09572b1ebb77c8137f1fa99ac604a3a28"),
-        DECODER("decoder_model_merged_quantized.onnx", 475505771,
-                "dd66608c2a4194e78f95548fa0e64f24302303698c5b09fa8e1f9e16ec00676b");
+        RU_EN_ENC("ru-en-encoder_model_quantized.onnx", 51628446,
+                "c10df0466540534bb70c4402d539c349b8bfa9968184cad89f51408cf13e7eb7",
+                "https://huggingface.co/Xenova/opus-mt-ru-en/resolve/afe8c6c738ec81b6d033fd8f44f9678a639a7c67/onnx/encoder_model_quantized.onnx"),
+        RU_EN_DEC("ru-en-decoder_model_merged_quantized.onnx", 58931576,
+                "25e7ff97b201bce64ab9c39749761d657b70b8602bcbc1ce01c67f713e90ffdf",
+                "https://huggingface.co/Xenova/opus-mt-ru-en/resolve/afe8c6c738ec81b6d033fd8f44f9678a639a7c67/onnx/decoder_model_merged_quantized.onnx"),
+        EN_RU_ENC("en-ru-encoder_model_quantized.onnx", 51628446,
+                "97f28d8295d231b7da721ded06fa8c034787df2122cd8f85b904abdc4d15bd53",
+                "https://huggingface.co/Xenova/opus-mt-en-ru/resolve/e050376e960175e8ddc5cff85025dc8436cddd68/onnx/encoder_model_quantized.onnx"),
+        EN_RU_DEC("en-ru-decoder_model_merged_quantized.onnx", 58931576,
+                "7efefcd793a5663bc204224a92a123524f3dfe2ffad59e5f73d6734d1b11ad04",
+                "https://huggingface.co/Xenova/opus-mt-en-ru/resolve/e050376e960175e8ddc5cff85025dc8436cddd68/onnx/decoder_model_merged_quantized.onnx"),
+        EN_ZH_ENC("en-zh-encoder_model_quantized.onnx", 52899742,
+                "d3b7912bf6a9bd27e4c074c2df91d4ff3d5b4bc5f7f6c8d7cc9c805c98fbafee",
+                "https://huggingface.co/Xenova/opus-mt-en-zh/resolve/046f55aec303cdee3e0318604406d4df20f1e8ea/onnx/encoder_model_quantized.onnx"),
+        EN_ZH_DEC("en-zh-decoder_model_merged_quantized.onnx", 60212804,
+                "023be4f841f4c47cd65fffcbaa81c0d99d7f7e0138f7ba0e03fa220a4e688aff",
+                "https://huggingface.co/Xenova/opus-mt-en-zh/resolve/046f55aec303cdee3e0318604406d4df20f1e8ea/onnx/decoder_model_merged_quantized.onnx"),
+        ZH_EN_ENC("zh-en-encoder_model_quantized.onnx", 52899742,
+                "84d5e171b626bc8b6b220d022ac58696e9528c25deeacca62b5cbf4364547a99",
+                "https://huggingface.co/Xenova/opus-mt-zh-en/resolve/39d480d52a9ea3065a1f117adfe4dbc55de10e6f/onnx/encoder_model_quantized.onnx"),
+        ZH_EN_DEC("zh-en-decoder_model_merged_quantized.onnx", 60212804,
+                "c6b7f04ff1ba0fbd1bf6852599b4c0cad6fe512d57cd887f44ef36cf705424cb",
+                "https://huggingface.co/Xenova/opus-mt-zh-en/resolve/39d480d52a9ea3065a1f117adfe4dbc55de10e6f/onnx/decoder_model_merged_quantized.onnx"),
+        RU_KK_GGUF("kazRush-ru-kk.Q4_K_S.gguf", 112830112,
+                "59a1d5fb185ad45109cbc6f5fa80947feb95c5f1bc4707129107cd21e487dd56",
+                "https://huggingface.co/mradermacher/kazRush-ru-kk-GGUF/resolve/2511b48e054fbe7941c9aef80a9b97e638e3ce34/kazRush-ru-kk.Q4_K_S.gguf"),
+        KK_RU_GGUF("kazRush-kk-ru.Q4_K_S.gguf", 112830112,
+                "dea234914f86699f0670332f9461f701a1b055cf957ef800dd077bbd8886c9ac",
+                "https://huggingface.co/mradermacher/kazRush-kk-ru-GGUF/resolve/f64c82487e543e72c26aae4817ada4c833223196/kazRush-kk-ru.Q4_K_S.gguf");
 
         final String filename;
         final long bytes;
         final byte[] checksum;
+        final String location;
 
-        ModelFile(String filename, long bytes, String checksum) {
+        ModelFile(String filename, long bytes, String checksum, String location) {
             this.filename = filename;
             this.bytes = bytes;
+            this.location = location;
             this.checksum = new byte[checksum.length() / 2];
             for (int i = 0; i < this.checksum.length; i++) {
                 this.checksum[i] = (byte) Integer.parseInt(checksum.substring(i * 2, i * 2 + 2), 16);
@@ -47,7 +73,7 @@ final class LocalTranslation implements AutoCloseable {
         }
 
         String url() {
-            return MODEL_BASE + filename + "?download=true";
+            return location + "?download=true";
         }
     }
 
@@ -57,7 +83,7 @@ final class LocalTranslation implements AutoCloseable {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final AtomicLong generation = new AtomicLong();
     private static final Object ENGINE_LOCK = new Object();
-    private static NllbTranslator sharedEngine;
+    private static CommercialTranslator sharedEngine;
     private static int engineClients;
     private boolean usesEngine;
 
@@ -120,7 +146,7 @@ final class LocalTranslation implements AutoCloseable {
             int count;
             while ((count = input.read(buffer)) != -1) {
                 copied += count;
-                if (copied > ModelFile.DECODER.bytes) throw new IOException("Model file too large");
+                if (copied > 113_000_000L) throw new IOException("Model file too large");
                 digest.update(buffer, 0, count);
                 output.write(buffer, 0, count);
             }
@@ -172,8 +198,7 @@ final class LocalTranslation implements AutoCloseable {
         synchronized (ENGINE_LOCK) {
             if (generation.get() != ticket) return null;
             if (sharedEngine == null) {
-                sharedEngine = new NllbTranslator(context.getAssets(),
-                        file(ModelFile.ENCODER), file(ModelFile.DECODER));
+                sharedEngine = new CommercialTranslator(context.getAssets(), this::file);
             }
             if (!usesEngine) {
                 usesEngine = true;

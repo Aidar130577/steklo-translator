@@ -178,15 +178,14 @@ public final class DialogueActivity extends Activity implements DialoguePipeline
         manualLanguage.setVisibility(installed ? View.VISIBLE : View.GONE);
         manualLanguage.setEnabled(!importing);
         if (installed) status.setText("Начните разговор и назовите язык по-русски.");
-        else status.setText(translation.installedCount() == 0
-                ? "Скачайте и установите два файла модели. Затем перевод работает офлайн."
-                : "Один файл модели установлен. Установите оставшийся файл.");
+        else status.setText(getString(R.string.model_installed_parts, translation.installedCount(),
+                LocalTranslation.ModelFile.values().length));
     }
 
     private void showModelDownload() {
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Файлы модели NLLB")
-                .setMessage("Для некоммерческого использования по лицензии CC BY-NC 4.0. Разрешить загрузку недостающих файлов по Wi-Fi? Полный комплект занимает 895 МБ. При распаковке потребуется дополнительное место.")
+                .setTitle("Модели OPUS и KazRush")
+                .setMessage("Разрешить загрузку недостающих файлов по Wi-Fi? Полный комплект весит 673 МБ. Во время проверки файлов потребуется дополнительное место.")
                 .setNeutralButton("Лицензия", (dialog, which) -> openLink(LocalTranslation.MODEL_PAGE))
                 .setPositiveButton("Загрузить", (dialog, which) -> startDownloads())
                 .setNegativeButton("Отменить загрузки", (dialog, which) -> {

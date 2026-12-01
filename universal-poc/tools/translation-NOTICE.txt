@@ -1,0 +1,15 @@
+OPUS-MT models by Helsinki-NLP, quantized to INT8 by Xenova.
+opus-mt-en-ru and opus-mt-en-zh: Apache-2.0
+opus-mt-ru-en and opus-mt-zh-en: CC BY 4.0
+https://huggingface.co/Helsinki-NLP/opus-mt-en-ru
+https://huggingface.co/Helsinki-NLP/opus-mt-en-zh
+https://huggingface.co/Helsinki-NLP/opus-mt-ru-en
+https://huggingface.co/Helsinki-NLP/opus-mt-zh-en
+https://www.apache.org/licenses/LICENSE-2.0
+https://creativecommons.org/licenses/by/4.0/
+
+KazRush by DeepVK, Q4_K_S GGUF conversions by mradermacher: Apache-2.0.
+https://huggingface.co/deepvk/kazRush-ru-kk
+https://huggingface.co/deepvk/kazRush-kk-ru
+
+llama.cpp: MIT. ONNX Runtime: MIT.

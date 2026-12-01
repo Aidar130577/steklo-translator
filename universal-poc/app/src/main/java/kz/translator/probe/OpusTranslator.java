@@ -21,18 +21,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 
-final class NllbTranslator implements AutoCloseable {
+final class OpusTranslator implements AutoCloseable {
     private static final int MAX_OUTPUT_TOKENS = 180;
     private static final String PAST_PREFIX = "past_key_values.";
     private final OrtEnvironment environment = OrtEnvironment.getEnvironment();
     private final OrtSession encoder;
     private final OrtSession decoder;
-    private final NllbTokenizer tokenizer;
+    private final OpusTokenizer tokenizer;
     private final List<String> caches;
 
-    NllbTranslator(AssetManager assets, File encoderFile, File decoderFile)
+    OpusTranslator(AssetManager assets, String pair, File encoderFile, File decoderFile)
             throws IOException, JSONException, OrtException {
-        tokenizer = new NllbTokenizer(assets);
+        tokenizer = new OpusTokenizer(assets, pair);
         try (OrtSession.SessionOptions options = new OrtSession.SessionOptions()) {
             options.setIntraOpNumThreads(2);
             options.setInterOpNumThreads(1);
@@ -48,9 +48,9 @@ final class NllbTranslator implements AutoCloseable {
                 .collect(java.util.stream.Collectors.toList());
     }
 
-    String translate(String source, String target, String text, BooleanSupplier cancelled)
+    String translate(String text, BooleanSupplier cancelled)
             throws OrtException {
-        long[] ids = tokenizer.encode(text, source);
+        long[] ids = tokenizer.encode(text);
         long[] mask = new long[ids.length];
         Arrays.fill(mask, 1L);
         try (OnnxTensor input = OnnxTensor.createTensor(environment, new long[][]{ids});
@@ -58,13 +58,13 @@ final class NllbTranslator implements AutoCloseable {
              OrtSession.Result encoded = encoder.run(encoderInputs(input, attention));
              OnnxTensor empty = OnnxTensor.createTensor(environment,
                      ByteBuffer.allocateDirect(0).order(ByteOrder.nativeOrder()).asFloatBuffer(),
-                     new long[]{1, 16, 0, 64})) {
+                     new long[]{1, 8, 0, 64})) {
             Map<String, OnnxTensor> values = new HashMap<>();
             values.put("encoder_attention_mask", attention);
             values.put("encoder_hidden_states", (OnnxTensor) encoded.get(0));
             for (String name : caches) values.put(name, empty);
-            try (OrtSession.Result first = step(NllbTokenizer.END, false, values)) {
-                return generate(NllbTokenizer.language(target), first, values, cancelled);
+            try (OrtSession.Result first = step(tokenizer.pad, false, values)) {
+                return generate(first, values, cancelled);
             }
         }
     }
@@ -76,28 +76,30 @@ final class NllbTranslator implements AutoCloseable {
         return values;
     }
 
-    private String generate(int target, OrtSession.Result first, Map<String, OnnxTensor> values,
+    private String generate(OrtSession.Result first, Map<String, OnnxTensor> values,
                             BooleanSupplier cancelled) throws OrtException {
-        int token = target;
+
         OrtSession.Result current = first;
         ArrayList<Integer> ids = new ArrayList<>();
         try {
             for (int i = 0; i < MAX_OUTPUT_TOKENS && !cancelled.getAsBoolean(); i++) {
+                FloatBuffer logits = ((OnnxTensor) current.get("logits")
+                        .orElseThrow(() -> new IllegalStateException("ONNX logits missing"))).getFloatBuffer();
+                int token = tokenizer.end;
+                for (int index = 0; index < logits.limit(); index++) {
+                    if (index != tokenizer.pad && logits.get(index) > logits.get(token)) token = index;
+                }
+                if (token == tokenizer.end) return tokenizer.decode(ids);
+                ids.add(token);
                 for (String name : caches) {
                     OrtSession.Result owner = name.contains(".encoder.") ? first : current;
                     String output = "present." + name.substring(PAST_PREFIX.length());
-                    values.put(name, (OnnxTensor) owner.get(output).orElseThrow(() -> new IllegalStateException("ONNX output missing")));
+                    values.put(name, (OnnxTensor) owner.get(output)
+                            .orElseThrow(() -> new IllegalStateException("ONNX cache missing")));
                 }
                 OrtSession.Result next = step(token, true, values);
                 if (current != first) current.close();
                 current = next;
-                FloatBuffer logits = ((OnnxTensor) current.get("logits").orElseThrow(() -> new IllegalStateException("ONNX output missing"))).getFloatBuffer();
-                token = 0;
-                for (int index = 1; index < logits.limit(); index++) {
-                    if (logits.get(index) > logits.get(token)) token = index;
-                }
-                if (token == NllbTokenizer.END || token == 1) return tokenizer.decode(ids);
-                ids.add(token);
             }
             return null;
         } finally {

@@ -30,7 +30,7 @@ final class ModelDownloads {
                 .setAllowedOverRoaming(false)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS,
-                        "nllb-" + model.filename);
+                        model.filename);
         long id = manager.enqueue(request);
         if (!state.edit().putLong(model.name(), id).commit()) {
             manager.remove(id);

@@ -37,7 +37,7 @@ done
 test "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1
 "$adb" shell input keyevent 82
 "$adb" install app/build/outputs/apk/debug/app-debug.apk
-"$adb" shell am start -W -n kz.translator.dialogue.preview/kz.translator.probe.HomeActivity
+"$adb" shell am start -W -n kz.translator.dialogue.v04/kz.translator.probe.HomeActivity
 "$adb" shell uiautomator dump /sdcard/translator.xml
 tree="$("$adb" shell cat /sdcard/translator.xml)"
 for label in 'Голосовой перевод' 'Видеоперевод' 'Перевод экрана'; do

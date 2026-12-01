@@ -41,7 +41,7 @@ jobs:
             manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print -quit)"
           fi
           test -x "$manager"
-          "$manager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0'
+          "$manager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.3.13750724' 'cmake;3.22.1'
       - name: Prepare local speech engines and weights
         run: bash tools/prepare-speech-models.sh
       - name: Build Android APK
