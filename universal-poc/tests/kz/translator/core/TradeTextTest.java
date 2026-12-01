@@ -19,6 +19,10 @@ public final class TradeTextTest {
         if (!TradeText.prepare("ru", "10 ящиков по 200 тенге").contains("за один ящик")) throw new AssertionError("crate");
         if (!TradeText.preservesTradeValues("5 кг", "5 kilos")) throw new AssertionError("kilo alias");
         if (!TradeText.prepare("zh", "不要买这个。").equals("不要购买这件商品。")) throw new AssertionError("literal shopping phrase");
-        System.out.println("PASS: 13 trade translation checks");
+        if (TradeText.preservesTradeValues("10 коробок по 500 тенге", "500 boxes at 10 tenge")) throw new AssertionError("swapped values");
+        if (TradeText.preservesTradeValues("500 тенге", "500 tenge USD")) throw new AssertionError("invented currency");
+        if (TradeText.preservesTradeValues("10 коробок", "10 kg boxes")) throw new AssertionError("invented weight");
+        if (!TradeText.preservesTradeValues("10 коробок по 500 тенге", "10 boxes at 500 tenge")) throw new AssertionError("valid ordered values");
+        System.out.println("PASS: 17 trade translation checks");
     }
 }
