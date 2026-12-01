@@ -45,7 +45,9 @@ public final class CommercialInstrumentation extends Instrumentation {
                     {"ru", "zh", "Мне нужно 35 коробок по 4200 тенге.", "每"},
                     {"zh", "ru", "我需要35个箱子，每个4200坚戈。", "тенге"},
                     {"ru", "kk", "Мне нужно 35 коробок по 4200 тенге.", "теңге"},
-                    {"kk", "ru", "Мен он қорап сатып алмаймын.", "не куплю"}
+                    {"kk", "ru", "Мен он қорап сатып алмаймын.", "не куплю"},
+                    {"ru", "zh", "Нужны 5 кг риса и 20 коробок.", "公斤"},
+                    {"zh", "ru", "不要买这个。", "Не покуп"}
             };
             for (var row : tests) {
                 String out = translator.translate(row[0], row[1], row[2], () -> false);

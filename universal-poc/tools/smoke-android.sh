@@ -23,7 +23,7 @@ cleanup() {
   kill "$emulator_pid" 2>/dev/null || true
   if [[ $status -ne 0 ]]; then
     tail -80 "$emulator_log"
-    "$adb" logcat -d -s AndroidRuntime:E || true
+    "$adb" logcat -d -s AndroidRuntime:E libc:F DEBUG:E || true
   fi
   rm -f "$emulator_log"
   rm -rf "$ANDROID_AVD_HOME"
@@ -103,9 +103,12 @@ if [[ "${ANDROID_TEST_MODELS:-}" != "" ]]; then
   for path in "$ANDROID_TEST_MODELS"/*; do
     filename="${path##*/}"
     [[ "$filename" =~ ^[A-Za-z0-9._-]+$ ]]
-    "$adb" shell -T "run-as $package sh -c 'cat > files/commercial-smoke/$filename'" < "$path"
+    timeout 90 "$adb" push "$path" "/data/local/tmp/$filename"
+    timeout 45 "$adb" shell "cat /data/local/tmp/$filename | run-as $package sh -c 'cat > files/commercial-smoke/$filename'"
+    "$adb" shell rm "/data/local/tmp/$filename"
   done
-  test_result="$("$adb" shell am instrument -w "$package.test/kz.translator.probe.CommercialInstrumentation")"
+  echo "Running offline translation with real weights"
+  test_result="$(timeout 150 "$adb" shell am instrument -w "$package.test/kz.translator.probe.CommercialInstrumentation")"
   printf '%s\n' "$test_result"
   [[ "$test_result" == *'PASS: six offline routes and missing-model recovery on Android'* ]]
 fi

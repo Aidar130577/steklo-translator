@@ -29,7 +29,7 @@ final class CommercialTranslator implements AutoCloseable {
         String middle = null;
         if (source.equals("kk") && !target.equals("ru") || target.equals("kk") && !source.equals("ru")) middle = "ru";
         else if (!source.equals("en") && !target.equals("en") && !source.equals("kk") && !target.equals("kk")) middle = "en";
-        String prepared = TradeText.expandRussianUnitPrice(source, text);
+        String prepared = TradeText.prepare(source, text);
         String result;
         if (middle == null) {
             result = direct(source, target, prepared, cancelled);

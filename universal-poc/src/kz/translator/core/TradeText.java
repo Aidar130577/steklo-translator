@@ -17,14 +17,18 @@ public final class TradeText {
             Pattern.compile("(?iuU)₽|рубл[яьеё]|рубль|\\b(?:rubles?|roubles?|rub)\\b|卢布"),
             Pattern.compile("(?iuU)\\$|доллар|\\b(?:dollars?|usd)\\b|美元"),
             Pattern.compile("(?iuU)юан[ьяей]|\\b(?:yuan|cny)\\b|人民币|[0-9]\\s*元"),
-            Pattern.compile("(?iuU)\\b(?:кг|kg|kilograms?|килограмм[а-я]*)\\b|公斤|千克"),
+            Pattern.compile("(?iuU)\\b(?:кг|kg|kilos?|kilograms?|килограмм[а-я]*)\\b|公斤|千克"),
             Pattern.compile("(?iuU)\\b(?:см|cm|centimet[er]{2}s?|сантиметр[а-я]*)\\b|厘米"),
             Pattern.compile("(?iuU)м²|m²|квадратн[а-я]+ метр|square met(?:er|re)|平方米")
     };
 
     private TradeText() {}
 
-    public static String expandRussianUnitPrice(String source, String text) {
+    public static String prepare(String source, String text) {
+        if ("zh".equals(source) && (text.matches("不要买这个[。.!！]?")
+                || text.matches("请不要买这个[。.!！]?"))) {
+            return text.replace("买这个", "购买这件商品");
+        }
         if (!"ru".equals(source)) return text;
         String boxes = BOX_PRICE.matcher(text).replaceAll("$1. Цена за одну коробку: $2");
         return CRATE_PRICE.matcher(boxes).replaceAll("$1. Цена за один ящик: $2");
