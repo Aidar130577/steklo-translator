@@ -21,7 +21,11 @@ public final class DialogueLanguagesTest {
         check("zh", DialogueLanguages.fromTag("cmn-CN"));
         check(true, DialogueLanguages.repeatCommand("Повтори перевод."));
         check(false, DialogueLanguages.repeatCommand("Не повтори перевод"));
-        System.out.println("PASS: 17 language checks");
+        check(null, DialogueLanguages.targetCommand(null, true));
+        check(null, DialogueLanguages.targetCommand(null, false));
+        check(false, DialogueLanguages.stopCommand(null));
+        check(false, DialogueLanguages.repeatCommand(null));
+        System.out.println("PASS: 21 language checks");
     }
 
     private static void check(Object expected, Object actual) {
