@@ -20,11 +20,11 @@ emulator_pid=$!
 adb="$sdk/platform-tools/adb"
 cleanup() {
   status=$?
-  kill "$emulator_pid" 2>/dev/null || true
   if [[ $status -ne 0 ]]; then
     tail -80 "$emulator_log"
-    "$adb" logcat -d -s AndroidRuntime:E libc:F DEBUG:E || true
+    timeout 10 "$adb" logcat -d -s AndroidRuntime:E libc:F DEBUG:E || true
   fi
+  kill "$emulator_pid" 2>/dev/null || true
   rm -f "$emulator_log"
   rm -rf "$ANDROID_AVD_HOME"
 }

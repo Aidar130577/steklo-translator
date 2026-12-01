@@ -10,19 +10,23 @@ public final class TradeText {
     private static final Pattern NUMBERS = Pattern.compile("[0-9]+(?:[.,   ][0-9]+)*");
     private static final Pattern GROUPED = Pattern.compile("[0-9]{1,3}(?:[.,   ][0-9]{3})+");
     private static final String PRICE = "\\s+по\\s+([0-9][0-9 .,“”]*\\s*(?:тенге|рублей|юаней|долларов))(?!\\s+за)";
-    private static final Pattern BOX_PRICE = Pattern.compile("(?iuU)(короб(?:ок|ки|ку))" + PRICE);
-    private static final Pattern CRATE_PRICE = Pattern.compile("(?iuU)(ящик(?:ов|а)?)" + PRICE);
+    private static final Pattern BOX_PRICE = unicodePattern("(короб(?:ок|ки|ку))" + PRICE);
+    private static final Pattern CRATE_PRICE = unicodePattern("(ящик(?:ов|а)?)" + PRICE);
     private static final Pattern[] UNITS = {
-            Pattern.compile("(?iuU)₸|тенге|теңге|\\b(?:tenge|kzt)\\b|坚戈"),
-            Pattern.compile("(?iuU)₽|рубл[яьеё]|рубль|\\b(?:rubles?|roubles?|rub)\\b|卢布"),
-            Pattern.compile("(?iuU)\\$|доллар|\\b(?:dollars?|usd)\\b|美元"),
-            Pattern.compile("(?iuU)юан[ьяей]|\\b(?:yuan|cny)\\b|人民币|[0-9]\\s*元"),
-            Pattern.compile("(?iuU)\\b(?:кг|kg|kilos?|kilograms?|килограмм[а-я]*)\\b|公斤|千克"),
-            Pattern.compile("(?iuU)\\b(?:см|cm|centimet[er]{2}s?|сантиметр[а-я]*)\\b|厘米"),
-            Pattern.compile("(?iuU)м²|m²|квадратн[а-я]+ метр|square met(?:er|re)|平方米")
+            unicodePattern("₸|тенге|теңге|(?<![\\p{L}])(?:tenge|kzt)(?![\\p{L}])|坚戈"),
+            unicodePattern("₽|рубл[яьеё]|рубль|(?<![\\p{L}])(?:rubles?|roubles?|rub)(?![\\p{L}])|卢布"),
+            unicodePattern("\\$|доллар|(?<![\\p{L}])(?:dollars?|usd)(?![\\p{L}])|美元"),
+            unicodePattern("юан[ьяей]|(?<![\\p{L}])(?:yuan|cny)(?![\\p{L}])|人民币|[0-9]\\s*元"),
+            unicodePattern("(?<![\\p{L}])(?:кг|kg|kilos?|kilograms?|килограмм[а-я]*)(?![\\p{L}])|公斤|千克"),
+            unicodePattern("(?<![\\p{L}])(?:см|cm|centimet[er]{2}s?|сантиметр[а-я]*)(?![\\p{L}])|厘米"),
+            unicodePattern("м²|m²|квадратн[а-я]+ метр|square met(?:er|re)|平方米")
     };
 
     private TradeText() {}
+
+    private static Pattern unicodePattern(String pattern) {
+        return Pattern.compile(pattern, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    }
 
     public static String prepare(String source, String text) {
         if ("zh".equals(source) && (text.matches("不要买这个[。.!！]?")
