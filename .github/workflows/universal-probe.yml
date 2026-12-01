@@ -51,6 +51,14 @@ jobs:
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          contents="$(unzip -Z1 "$apk")"
+          if [[ "${contents,,}" == *nllb* ]]; then
+            echo "Unexpected NLLB asset in commercial APK" >&2
+            exit 1
+          fi
+          for abi in arm64-v8a x86_64; do
+            grep -Fx "lib/$abi/libkazrush.so" <<< "$contents"
+          done
           cd app/build/outputs/apk/debug
           sha256sum app-debug.apk | tee SHA256SUMS
           printf '%s\n' "$GITHUB_SHA" > COMMIT.txt
@@ -76,4 +84,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Android 14 install and launcher smoke test
+        run: bash tools/smoke-android.sh
+      - name: Android 13 offline install and launcher smoke test
+        env:
+          ANDROID_API: '33'
         run: bash tools/smoke-android.sh

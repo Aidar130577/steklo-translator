@@ -28,6 +28,7 @@ import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions;
 
 import java.util.ArrayList;
 import java.util.List;
+import kz.translator.core.TradeText;
 
 public final class ScreenTranslationService extends AccessibilityService {
     private static final int MAX_ITEMS = 8;
@@ -332,19 +333,12 @@ public final class ScreenTranslationService extends AccessibilityService {
         }
         translation.translate(item.source(), "ru", item.text(), result -> {
             if (ticket != generation || layer == null || !unlocked()) return;
-            if (result != null && numbers(item.text()).equals(numbers(result))) {
+            if (TradeText.preservesDigits(item.text(), result)) {
                 cache.put(key, result);
                 show(item, result);
             }
             translateNext(items, index + 1, ticket);
         });
-    }
-
-    private static List<String> numbers(String text) {
-        List<String> numbers = new ArrayList<>();
-        var matcher = java.util.regex.Pattern.compile("[0-9]+(?:[.,][0-9]+)*").matcher(text);
-        while (matcher.find()) numbers.add(matcher.group().replace(',', '.'));
-        return numbers;
     }
 
     private void show(Item item, String result) {

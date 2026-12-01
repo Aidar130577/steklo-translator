@@ -37,7 +37,7 @@ final class CommercialTranslator implements AutoCloseable {
             String first = translate(source, middle, prepared, cancelled);
             result = first == null ? null : translate(middle, target, first, cancelled);
         }
-        return TradeText.preservesDigits(prepared, result) ? result : null;
+        return TradeText.preservesTradeValues(prepared, result) ? result : null;
     }
 
     private String direct(String source, String target, String text, BooleanSupplier cancelled)

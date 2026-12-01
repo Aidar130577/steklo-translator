@@ -6,14 +6,15 @@ manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
 if [[ ! -x "$manager" ]]; then
   manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print -quit)"
 fi
-image='system-images;android-34;default;x86_64'
+api="${ANDROID_API:-34}"
+image="system-images;android-$api;default;x86_64"
 "$manager" --sdk_root="$sdk" 'emulator' 'platform-tools' "$image"
 sudo chmod a+rw /dev/kvm
 export ANDROID_AVD_HOME="$(mktemp -d)"
 printf 'no\n' | "$(dirname "$manager")/avdmanager" create avd -n translator_ci -k "$image" -p "$ANDROID_AVD_HOME/translator_ci.avd" --force
 test -f "$ANDROID_AVD_HOME/translator_ci.ini"
 emulator_log="$(mktemp)"
-"$sdk/emulator/emulator" -avd translator_ci -no-window -no-audio -no-snapshot -no-boot-anim \
+"$sdk/emulator/emulator" -avd translator_ci -no-window -no-audio -no-snapshot -no-boot-anim -memory 2048 -cores 2 \
   -gpu swiftshader_indirect > "$emulator_log" 2>&1 &
 emulator_pid=$!
 adb="$sdk/platform-tools/adb"

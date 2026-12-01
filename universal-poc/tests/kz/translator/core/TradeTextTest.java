@@ -13,6 +13,10 @@ public final class TradeTextTest {
         if (TradeText.preservesDigits("Цена 2,5 доллара", "Price 25 dollars")) throw new AssertionError("decimal");
         if (!TradeText.preservesDigits("Цена 2,5 доллара", "Price 2.5 dollars")) throw new AssertionError("decimal");
         if (TradeText.preservesDigits("Я куплю.", "")) throw new AssertionError("empty result");
-        System.out.println("PASS: 7 trade translation checks");
+        if (!TradeText.preservesTradeValues("35 коробок по 4200 тенге", "35箱，每箱4200坚戈")) throw new AssertionError("tenge");
+        if (TradeText.preservesTradeValues("5 кг", "5 pounds")) throw new AssertionError("changed weight unit");
+        if (TradeText.preservesTradeValues("20 долларов", "20 yuan")) throw new AssertionError("changed currency");
+        if (!TradeText.expandRussianUnitPrice("ru", "10 ящиков по 200 тенге").contains("за один ящик")) throw new AssertionError("crate");
+        System.out.println("PASS: 11 trade translation checks");
     }
 }
