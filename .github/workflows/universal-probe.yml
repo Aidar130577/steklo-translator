@@ -21,6 +21,12 @@ jobs:
         working-directory: universal-poc
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify checked-out source
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -65,7 +71,7 @@ jobs:
           done
           cd app/build/outputs/apk/debug
           sha256sum app-debug.apk | tee SHA256SUMS
-          printf '%s\n' "$GITHUB_SHA" > COMMIT.txt
+          git rev-parse HEAD > COMMIT.txt
       - name: Android lint
         run: |
           if gradle --no-daemon :app:lintDebug; then
@@ -80,7 +86,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: universal-probe-${{ github.sha }}
+          name: universal-probe-${{ github.event.pull_request.head.sha || github.sha }}
           path: |
             universal-poc/app/build/outputs/apk/debug/app-debug.apk
             universal-poc/app/build/outputs/apk/debug/SHA256SUMS
