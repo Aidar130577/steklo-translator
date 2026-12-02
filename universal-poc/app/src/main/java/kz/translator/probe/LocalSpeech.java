@@ -171,10 +171,14 @@ final class LocalSpeech implements AutoCloseable {
             stream.acceptWaveform(audio, RATE);
             recognizer.decode(stream);
             var result = recognizer.getResult(stream);
-            String tag = result.getLang().replace("<|", "").replace("|>", "");
+            String rawTag = result.getLang();
+            String tag = rawTag == null ? "" : rawTag.replace("<|", "").replace("|>", "");
             String language = DialogueLanguages.fromTag(tag);
+            // A manually selected language is an explicit fallback, never guess in auto mode.
+            if (language == null && hint != null) language = DialogueLanguages.fromTag(hint);
             if ("kk".equals(language)) return transcribeKazakh(audio);
-            String text = result.getText().trim();
+            String rawText = result.getText();
+            String text = rawText == null ? "" : rawText.trim();
             return text.isEmpty() ? null : new Utterance(text, language);
         } finally {
             stream.release();
@@ -200,7 +204,10 @@ final class LocalSpeech implements AutoCloseable {
     private Utterance transcribeVosk(float[] audio, Model model, String language, String grammar)
             throws IOException, JSONException {
         short[] pcm = new short[audio.length];
-        for (int i = 0; i < audio.length; i++) pcm[i] = (short) (audio[i] * 32768f);
+        for (int i = 0; i < audio.length; i++) {
+            // Saturate rather than wrapping +1.0 to negative full scale.
+            pcm[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(audio[i] * 32768f)));
+        }
         try (Recognizer decoder = grammar == null ? new Recognizer(model, RATE)
                 : new Recognizer(model, RATE, grammar)) {
             decoder.acceptWaveForm(pcm, pcm.length);
