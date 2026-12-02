@@ -52,10 +52,11 @@ public final class PlaybackSegments {
             silentFrames++;
         }
         if (silentFrames < END_FRAMES && length < segment.length) return;
-        if (voiceFrames >= 10) {
-            output.accept(Arrays.copyOf(segment, length - Math.max(0, silentFrames - 4) * FRAME));
-        }
+        float[] completed = voiceFrames >= 10
+                ? Arrays.copyOf(segment, length - Math.max(0, silentFrames - 4) * FRAME)
+                : null;
         length = prefixCount = voiceFrames = silentFrames = 0;
+        if (completed != null) output.accept(completed);
     }
 
     public void clear() {
