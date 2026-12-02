@@ -24,6 +24,17 @@ public final class PlaybackSegmentsTest {
         for (int i = 0; i < 281; i++) segmenter.accept(voice, voice.length, found::add);
         if (found.size() != 1 || found.get(0).length != 280 * 320) throw new AssertionError("bounded segment");
         segmenter.clear();
-        System.out.println("PASS: 4 playback segment checks");
+        for (int i = 0; i < 279; i++) segmenter.accept(voice, voice.length, found::add);
+        try {
+            segmenter.accept(voice, voice.length, samples -> { throw new IllegalStateException("consumer failure"); });
+            throw new AssertionError("expected consumer failure");
+        } catch (IllegalStateException expected) {
+            if (!"consumer failure".equals(expected.getMessage())) throw expected;
+        }
+        found.clear();
+        for (int i = 0; i < 15; i++) segmenter.accept(voice, voice.length, found::add);
+        for (int i = 0; i < 24; i++) segmenter.accept(silence, silence.length, found::add);
+        if (found.size() != 1 || found.get(0).length != 19 * 320) throw new AssertionError("recovery after consumer failure");
+        System.out.println("PASS: 5 playback segment checks");
     }
 }
