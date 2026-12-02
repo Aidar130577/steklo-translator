@@ -15,6 +15,9 @@ public final class PlaybackSegments {
     private int sum, sourceCount, frameCount, prefixCount, voiceFrames, silentFrames, length;
 
     public void accept(short[] pcm, int count, Consumer<float[]> output) {
+        if (pcm == null || output == null || count < 0 || count > pcm.length) {
+            throw new IllegalArgumentException("Invalid PCM buffer or consumer");
+        }
         for (int i = 0; i < count; i++) {
             sum += pcm[i];
             if (++sourceCount != 6) continue;
