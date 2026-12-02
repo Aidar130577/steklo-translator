@@ -20,8 +20,12 @@ final class ModelDownloads {
         state = context.getSharedPreferences("model_downloads", Context.MODE_PRIVATE);
     }
 
-    void enqueue(LocalTranslation.ModelFile model) {
-        if (state.contains(model.name())) return;
+    synchronized void enqueue(LocalTranslation.ModelFile model) {
+        Status previous = status(model);
+        if (previous != null) {
+            if (previous.stage() != MISSING && previous.stage() != DownloadManager.STATUS_FAILED) return;
+            remove(model, previous.id());
+        }
         DownloadManager.Request request = new DownloadManager.Request(Uri.parse(model.url()))
                 .setTitle("Модель перевода")
                 .setDescription(model.filename)
@@ -50,14 +54,14 @@ final class ModelDownloads {
         }
     }
 
-    void remove(LocalTranslation.ModelFile model, long id) {
+    synchronized void remove(LocalTranslation.ModelFile model, long id) {
         if (id == state.getLong(model.name(), -1)) {
             manager.remove(id);
             state.edit().remove(model.name()).apply();
         }
     }
 
-    void cancelAll() {
+    synchronized void cancelAll() {
         for (LocalTranslation.ModelFile model : LocalTranslation.ModelFile.values()) {
             long id = state.getLong(model.name(), -1);
             if (id != -1) remove(model, id);
