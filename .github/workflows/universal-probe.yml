@@ -1,5 +1,8 @@
 name: Universal diagnostic APK
 on:
+  pull_request:
+    branches: [main]
+    paths: ['universal-poc/**', '.github/workflows/universal-probe.yml']
   push:
     branches: [feature/universal-translator-v01]
     paths: ['universal-poc/**', '.github/workflows/universal-probe.yml']
@@ -10,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/universal-translator-v01')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
