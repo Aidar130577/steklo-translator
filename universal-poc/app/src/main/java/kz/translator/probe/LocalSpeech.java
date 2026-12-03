@@ -330,12 +330,13 @@ final class LocalSpeech implements AutoCloseable {
                         started = true;
                         deadline = SystemClock.elapsedRealtime() + MAX_PHRASE_MS;
                     }
-                    for (int i = 0; i < count && used < MAX_SAMPLES; i++) phrase[used++] = frame[i] / 32768f;
+                    int accepted = Math.min(count, MAX_SAMPLES - used);
+                    for (int i = 0; i < accepted; i++) phrase[used++] = frame[i] / 32768f;
                     if (speaking) {
-                        voiced += count;
+                        voiced += accepted;
                         trailing = 0;
                     } else {
-                        trailing += count;
+                        trailing += accepted;
                         if (trailing >= END_SILENCE) break;
                     }
                 }
