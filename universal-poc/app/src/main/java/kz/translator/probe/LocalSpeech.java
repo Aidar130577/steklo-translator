@@ -98,6 +98,8 @@ final class LocalSpeech implements AutoCloseable {
                 main.post(() -> {
                     if (current == capture) failure.run();
                 });
+            } finally {
+                capture.release();
             }
         });
     }
