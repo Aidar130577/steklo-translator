@@ -339,7 +339,8 @@ final class LocalSpeech implements AutoCloseable {
                         if (trailing >= END_SILENCE) break;
                     }
                 }
-                if (cancelled || voiced < MIN_VOICE || trailing < RATE / 5) return null;
+                // A hard phrase limit must not discard continuous speech.
+                if (cancelled || voiced < MIN_VOICE) return null;
                 return Arrays.copyOf(phrase, used - Math.max(0, trailing - RATE / 5));
             } finally {
                 Arrays.fill(frame, (short) 0);
