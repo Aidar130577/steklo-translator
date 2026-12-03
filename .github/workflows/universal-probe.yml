@@ -93,6 +93,33 @@ jobs:
             universal-poc/app/build/outputs/apk/debug/COMMIT.txt
           if-no-files-found: error
           retention-days: 7
+      - name: Build and verify ARM64 device APK
+        run: |
+          universal=app/build/outputs/apk/debug/app-debug.apk
+          universal_size=$(stat -c%s "$universal")
+          gradle --no-daemon -PdeviceApks :app:assembleDebug
+          apk=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test -f "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          contents="$(unzip -Z1 "$apk")"
+          grep -Fx 'lib/arm64-v8a/libkazrush.so' <<< "$contents"
+          if grep -E '^lib/(x86_64|x86|armeabi-v7a)/' <<< "$contents"; then exit 1; fi
+          mkdir -p build/device-artifact
+          cp "$apk" build/device-artifact/
+          cd build/device-artifact
+          sha256sum app-arm64-v8a-debug.apk > SHA256SUMS
+          git rev-parse HEAD > COMMIT.txt
+          device_size=$(stat -c%s app-arm64-v8a-debug.apk)
+          printf 'universal_bytes=%s\narm64_bytes=%s\n' "$universal_size" "$device_size" | tee SIZE.txt
+          test "$device_size" -lt "$universal_size"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-probe-${{ github.event.pull_request.head.sha || github.sha }}
+          path: universal-poc/build/device-artifact/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Restore universal APK for emulator tests
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Download pinned commercial test models
         run: python3 tools/fetch-translation-fixtures.py "$RUNNER_TEMP/commercial-fixtures"
       - name: Android 14 offline install, UI and native translation tests
