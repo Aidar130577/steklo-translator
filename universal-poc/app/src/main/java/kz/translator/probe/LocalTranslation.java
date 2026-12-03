@@ -96,8 +96,21 @@ final class LocalTranslation implements AutoCloseable {
         return new File(context.getFilesDir(), model.filename);
     }
 
+    private static boolean verifiedModel(File candidate, ModelFile model) {
+        if (!candidate.isFile() || candidate.length() != model.bytes) return false;
+        try (InputStream input = Files.newInputStream(candidate.toPath())) {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] buffer = new byte[64 * 1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
+            return MessageDigest.isEqual(digest.digest(), model.checksum);
+        } catch (IOException | NoSuchAlgorithmException e) {
+            return false;
+        }
+    }
+
     boolean installed(ModelFile model) {
-        return file(model).length() == model.bytes;
+        return file(model).isFile() && file(model).length() == model.bytes;
     }
 
     int installedCount() {
@@ -198,7 +211,13 @@ final class LocalTranslation implements AutoCloseable {
         synchronized (ENGINE_LOCK) {
             if (generation.get() != ticket) return null;
             if (sharedEngine == null) {
-                sharedEngine = new CommercialTranslator(context.getAssets(), this::file);
+                sharedEngine = new CommercialTranslator(context.getAssets(), model -> {
+                    File candidate = file(model);
+                    if (!verifiedModel(candidate, model)) {
+                        throw new IllegalStateException("Model integrity check failed: " + model.name());
+                    }
+                    return candidate;
+                });
             }
             if (!usesEngine) {
                 usesEngine = true;
