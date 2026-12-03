@@ -21,29 +21,43 @@ final class ModelDownloads {
     }
 
     synchronized void enqueue(LocalTranslation.ModelFile model) {
-        Status previous = status(model);
+        enqueue(model.name(), model.url(), model.filename);
+    }
+
+    synchronized void enqueue(String key, String url, String filename) {
+        if (!"https".equalsIgnoreCase(Uri.parse(url).getScheme())) {
+            throw new IllegalArgumentException("HTTPS required");
+        }
+        if (!filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+            throw new IllegalArgumentException("Invalid model filename");
+        }
+        Status previous = status(key);
         if (previous != null) {
             if (previous.stage() != MISSING && previous.stage() != DownloadManager.STATUS_FAILED) return;
-            remove(model, previous.id());
+            remove(key, previous.id());
         }
-        DownloadManager.Request request = new DownloadManager.Request(Uri.parse(model.url()))
-                .setTitle("Модель перевода")
-                .setDescription(model.filename)
+        DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url))
+                .setTitle("Языковая модель")
+                .setDescription(filename)
                 .setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
                 .setAllowedOverMetered(false)
                 .setAllowedOverRoaming(false)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS,
-                        model.filename);
+                        filename);
         long id = manager.enqueue(request);
-        if (!state.edit().putLong(model.name(), id).commit()) {
+        if (!state.edit().putLong(key, id).commit()) {
             manager.remove(id);
             throw new IllegalStateException("Download state unavailable");
         }
     }
 
     Status status(LocalTranslation.ModelFile model) {
-        long id = state.getLong(model.name(), -1);
+        return status(model.name());
+    }
+
+    Status status(String key) {
+        long id = state.getLong(key, -1);
         if (id == -1) return null;
         try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
             if (cursor == null || !cursor.moveToFirst()) return new Status(id, MISSING, 0, null);
@@ -55,16 +69,20 @@ final class ModelDownloads {
     }
 
     synchronized void remove(LocalTranslation.ModelFile model, long id) {
-        if (id == state.getLong(model.name(), -1)) {
+        remove(model.name(), id);
+    }
+
+    synchronized void remove(String key, long id) {
+        if (id == state.getLong(key, -1)) {
             manager.remove(id);
-            state.edit().remove(model.name()).apply();
+            state.edit().remove(key).apply();
         }
     }
 
     synchronized void cancelAll() {
-        for (LocalTranslation.ModelFile model : LocalTranslation.ModelFile.values()) {
-            long id = state.getLong(model.name(), -1);
-            if (id != -1) remove(model, id);
+        for (String key : state.getAll().keySet()) {
+            long id = state.getLong(key, -1);
+            if (id != -1) remove(key, id);
         }
     }
 }
