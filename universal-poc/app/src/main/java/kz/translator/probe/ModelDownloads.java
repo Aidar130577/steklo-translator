@@ -25,10 +25,11 @@ final class ModelDownloads {
     }
 
     synchronized void enqueue(String key, String url, String filename) {
-        if (!"https".equalsIgnoreCase(Uri.parse(url).getScheme())) {
+        if (url == null || !"https".equalsIgnoreCase(Uri.parse(url).getScheme())
+                || Uri.parse(url).getHost() == null || Uri.parse(url).getUserInfo() != null) {
             throw new IllegalArgumentException("HTTPS required");
         }
-        if (!filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+        if (filename == null || !filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
             throw new IllegalArgumentException("Invalid model filename");
         }
         Status previous = status(key);
