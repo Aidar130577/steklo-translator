@@ -81,6 +81,8 @@ final class LocalSpeech implements AutoCloseable {
             try {
                 if (capture.cancelled) return;
                 float[] audio = capture.readPhrase();
+                // Release the microphone before potentially lengthy offline inference.
+                capture.release();
                 Utterance output = null;
                 if (audio != null) {
                     try {
