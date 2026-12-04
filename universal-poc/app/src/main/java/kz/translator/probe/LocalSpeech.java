@@ -278,11 +278,12 @@ final class LocalSpeech implements AutoCloseable {
 
         private synchronized void release() {
             if (microphone == null) return;
+            AudioRecord record = microphone;
+            microphone = null;
             try {
-                if (microphone.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) microphone.stop();
+                if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) record.stop();
             } finally {
-                microphone.release();
-                microphone = null;
+                record.release();
             }
         }
 
