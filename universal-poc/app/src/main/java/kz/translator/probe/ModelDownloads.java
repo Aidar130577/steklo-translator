@@ -33,7 +33,8 @@ final class ModelDownloads {
         }
         Status previous = status(key);
         if (previous != null) {
-            if (previous.stage() != MISSING && previous.stage() != DownloadManager.STATUS_FAILED) return;
+            if (previous.stage() != MISSING && previous.stage() != DownloadManager.STATUS_FAILED
+                    && !(previous.stage() == DownloadManager.STATUS_SUCCESSFUL && previous.file() == null)) return;
             remove(key, previous.id());
         }
         DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url))
