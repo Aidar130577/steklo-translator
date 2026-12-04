@@ -76,7 +76,9 @@ final class ModelDownloads {
     synchronized void remove(String key, long id) {
         if (id == state.getLong(key, -1)) {
             manager.remove(id);
-            state.edit().remove(key).apply();
+            if (!state.edit().remove(key).commit()) {
+                throw new IllegalStateException("Download state unavailable");
+            }
         }
     }
 
