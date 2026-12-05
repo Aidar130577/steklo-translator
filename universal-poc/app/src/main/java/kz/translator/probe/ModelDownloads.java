@@ -32,6 +32,12 @@ final class ModelDownloads {
         if (filename == null || !filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
             throw new IllegalArgumentException("Invalid model filename");
         }
+        if (key == null || key.isBlank()) {
+            throw new IllegalArgumentException("Invalid model key");
+        }
+        if (manager == null) {
+            throw new IllegalStateException("System download service unavailable");
+        }
         Status previous = status(key);
         if (previous != null) {
             if (previous.stage() != MISSING && previous.stage() != DownloadManager.STATUS_FAILED
@@ -61,6 +67,7 @@ final class ModelDownloads {
     Status status(String key) {
         long id = state.getLong(key, -1);
         if (id == -1) return null;
+        if (manager == null) return new Status(id, MISSING, 0, null);
         try (Cursor cursor = manager.query(new DownloadManager.Query().setFilterById(id))) {
             if (cursor == null || !cursor.moveToFirst()) return new Status(id, MISSING, 0, null);
             int stage = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
@@ -76,7 +83,7 @@ final class ModelDownloads {
 
     synchronized void remove(String key, long id) {
         if (id == state.getLong(key, -1)) {
-            manager.remove(id);
+            if (manager != null) manager.remove(id);
             if (!state.edit().remove(key).commit()) {
                 throw new IllegalStateException("Download state unavailable");
             }
