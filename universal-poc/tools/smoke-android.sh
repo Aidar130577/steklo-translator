@@ -21,12 +21,27 @@ adb="$sdk/platform-tools/adb"
 cleanup() {
   status=$?
   if [[ $status -ne 0 ]]; then
-    tail -80 "$emulator_log"
+    tail -80 "$emulator_log" || true
     timeout 10 "$adb" logcat -d -s AndroidRuntime:E libc:F DEBUG:E || true
   fi
   kill "$emulator_pid" 2>/dev/null || true
-  rm -f "$emulator_log"
-  rm -rf "$ANDROID_AVD_HOME"
+  for attempt in {1..20}; do
+    kill -0 "$emulator_pid" 2>/dev/null || break
+    sleep 1
+  done
+  if kill -0 "$emulator_pid" 2>/dev/null; then
+    kill -KILL "$emulator_pid" 2>/dev/null || true
+  fi
+  wait "$emulator_pid" 2>/dev/null || true
+  rm -f "$emulator_log" || true
+  for attempt in {1..5}; do
+    if rm -rf "$ANDROID_AVD_HOME"; then
+      exit "$status"
+    fi
+    sleep 1
+  done
+  echo "WARNING: could not remove temporary AVD directory" >&2
+  exit "$status"
 }
 trap cleanup EXIT
 "$adb" start-server
