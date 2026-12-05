@@ -1,0 +1,357 @@
+package kz.translator.probe;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+
+import com.k2fsa.sherpa.onnx.OfflineModelConfig;
+import com.k2fsa.sherpa.onnx.OfflineRecognizer;
+import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
+import com.k2fsa.sherpa.onnx.OfflineStream;
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor;
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig;
+import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig;
+
+import java.io.IOException;
+import java.util.Arrays;
+import org.json.JSONException;
+import org.json.JSONObject;
+import org.vosk.Model;
+import org.vosk.Recognizer;
+import org.vosk.android.StorageService;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+
+import kz.translator.core.DialogueLanguages;
+import kz.translator.core.SpeakerSlots;
+
+final class LocalSpeech implements AutoCloseable {
+    private static final String KAZAKH_MODEL = "vosk-model-small-kz-0.42";
+    private static final String RUSSIAN_MODEL = "vosk-model-small-ru-0.22";
+    private static final String TARGET_GRAMMAR = """
+            ["переводи на китайский", "переводи на английский", "переводи на казахский",
+             "на китайский", "на английский", "на казахский",
+             "китайский", "английский", "казахский", "[unk]"]
+            """;
+    private static final int RATE = 16000;
+    private static final int FRAME = RATE / 50;
+    private static final int PRE_ROLL = 12 * FRAME;
+    private static final int MAX_PHRASE_MS = 25000;
+    private static final int MAX_SAMPLES = RATE * MAX_PHRASE_MS / 1000;
+    private static final int END_SILENCE = RATE;
+    private static final int MIN_VOICE = RATE / 5;
+
+    record Utterance(String text, String language) {}
+    record VideoUtterance(Utterance utterance, int speaker) {}
+
+    private final Context context;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private OfflineRecognizer recognizer;
+    private Model kazakh;
+    private Model commands;
+    private SpeakerEmbeddingExtractor speakerEmbedding;
+    private final SpeakerSlots speakers = new SpeakerSlots();
+    private Capture current;
+
+    LocalSpeech(Context context) {
+        this.context = context.getApplicationContext();
+    }
+
+    void listen(String hint, Consumer<Utterance> result, Runnable failure) {
+        listen(hint, false, result, failure);
+    }
+
+    void listenForTarget(Consumer<Utterance> result, Runnable failure) {
+        listen("ru", true, result, failure);
+    }
+
+    private void listen(String hint, boolean command, Consumer<Utterance> result, Runnable failure) {
+        stop();
+        Capture capture = new Capture();
+        current = capture;
+        worker.execute(() -> {
+            try {
+                if (capture.cancelled) return;
+                float[] audio = capture.readPhrase();
+                Utterance output = null;
+                if (audio != null) {
+                    try {
+                        // Keep cleanup inside the audio wiping scope even if release fails.
+                        capture.release();
+                        if (capture.cancelled) return;
+                        output = command ? transcribeCommand(audio) : transcribe(audio, hint);
+                    } finally {
+                        Arrays.fill(audio, 0f);
+                    }
+                }
+                Utterance utterance = output;
+                main.post(() -> {
+                    if (current == capture) result.accept(utterance);
+                });
+            } catch (IOException | JSONException | RuntimeException | LinkageError e) {
+                main.post(() -> {
+                    if (current == capture) failure.run();
+                });
+            } finally {
+                capture.release();
+            }
+        });
+    }
+
+    void recognizePlayback(float[] samples, boolean identifySpeaker, Consumer<VideoUtterance> callback) {
+        worker.execute(() -> {
+            VideoUtterance result = null;
+            try {
+                Utterance utterance = transcribe(samples, null);
+                if (utterance != null) {
+                    int speaker = identifySpeaker && samples.length >= RATE ? speakerOf(samples) : 0;
+                    result = new VideoUtterance(utterance, speaker);
+                }
+            } catch (IOException | JSONException | RuntimeException | LinkageError ignored) {
+                // No partial or failed recognition leaves the playback session.
+            } finally {
+                Arrays.fill(samples, 0f);
+            }
+            VideoUtterance output = result;
+            main.post(() -> callback.accept(output));
+        });
+    }
+
+    private int speakerOf(float[] samples) {
+        try {
+            if (speakerEmbedding == null) {
+                speakerEmbedding = new SpeakerEmbeddingExtractor(context.getAssets(),
+                        new SpeakerEmbeddingExtractorConfig("campplus.onnx", 2, false, "cpu"));
+            }
+            var stream = speakerEmbedding.createStream();
+            try {
+                stream.acceptWaveform(samples, RATE);
+                stream.inputFinished();
+                if (!speakerEmbedding.isReady(stream)) return 0;
+                float[] embedding = speakerEmbedding.compute(stream);
+                if (embedding == null) return 0;
+                try {
+                    return speakers.assign(embedding);
+                } finally {
+                    Arrays.fill(embedding, 0f);
+                }
+            } finally {
+                stream.release();
+            }
+        } catch (RuntimeException | LinkageError e) {
+            return 0;
+        }
+    }
+
+    private OfflineRecognizer openRecognizer() {
+        OfflineWhisperModelConfig whisper = new OfflineWhisperModelConfig();
+        whisper.setEncoder("base-encoder.int8.onnx");
+        whisper.setDecoder("base-decoder.int8.onnx");
+        whisper.setLanguage("");
+        OfflineModelConfig model = new OfflineModelConfig();
+        model.setWhisper(whisper);
+        model.setTokens("base-tokens.txt");
+        model.setNumThreads(2);
+        OfflineRecognizerConfig config = new OfflineRecognizerConfig();
+        config.setModelConfig(model);
+        return new OfflineRecognizer(context.getAssets(), config);
+    }
+
+    private Utterance transcribe(float[] audio, String hint) throws IOException, JSONException {
+        if ("kk".equals(hint)) return transcribeKazakh(audio);
+        if (recognizer == null) recognizer = openRecognizer();
+        OfflineStream stream = recognizer.createStream();
+        try {
+            if (hint != null) stream.setOption("language", hint);
+            stream.setOption("max_tokens_per_second", "12");
+            stream.acceptWaveform(audio, RATE);
+            recognizer.decode(stream);
+            var result = recognizer.getResult(stream);
+            String rawTag = result.getLang();
+            String tag = rawTag == null ? "" : rawTag.replace("<|", "").replace("|>", "");
+            String language = DialogueLanguages.fromTag(tag);
+            // A manually selected language is an explicit fallback, never guess in auto mode.
+            if (language == null && hint != null) language = DialogueLanguages.fromTag(hint);
+            if ("kk".equals(language)) return transcribeKazakh(audio);
+            String rawText = result.getText();
+            String text = rawText == null ? "" : rawText.trim();
+            return text.isEmpty() ? null : new Utterance(text, language);
+        } finally {
+            stream.release();
+        }
+    }
+
+    private Utterance transcribeKazakh(float[] audio) throws IOException, JSONException {
+        if (kazakh == null) kazakh = openVosk(KAZAKH_MODEL);
+        return transcribeVosk(audio, kazakh, "kk", null);
+    }
+
+    private Utterance transcribeCommand(float[] audio) throws IOException, JSONException {
+        if (commands == null) commands = openVosk(RUSSIAN_MODEL);
+        return transcribeVosk(audio, commands, "ru", TARGET_GRAMMAR);
+    }
+
+    private Model openVosk(String name) throws IOException {
+        synchronized (LocalSpeech.class) {
+            return new Model(StorageService.sync(context, name, "speech-models/" + name));
+        }
+    }
+
+    private Utterance transcribeVosk(float[] audio, Model model, String language, String grammar)
+            throws IOException, JSONException {
+        short[] pcm = new short[audio.length];
+        for (int i = 0; i < audio.length; i++) {
+            // Saturate rather than wrapping +1.0 to negative full scale.
+            pcm[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, Math.round(audio[i] * 32768f)));
+        }
+        try (Recognizer decoder = grammar == null ? new Recognizer(model, RATE)
+                : new Recognizer(model, RATE, grammar)) {
+            decoder.acceptWaveForm(pcm, pcm.length);
+            String text = new JSONObject(decoder.getFinalResult()).optString("text").trim();
+            return text.isEmpty() ? null : new Utterance(text, language);
+        } finally {
+            Arrays.fill(pcm, (short) 0);
+        }
+    }
+
+    void stop() {
+        Capture capturing = current;
+        current = null;
+        if (capturing != null) capturing.cancel();
+    }
+
+    @Override
+    public void close() {
+        stop();
+        worker.execute(() -> {
+            if (recognizer != null) recognizer.release();
+            if (kazakh != null) kazakh.close();
+            if (commands != null) commands.close();
+            if (speakerEmbedding != null) speakerEmbedding.release();
+            speakers.clear();
+        });
+        worker.shutdown();
+    }
+
+    private final class Capture {
+        private AudioRecord microphone;
+        private volatile boolean cancelled;
+
+        private synchronized AudioRecord startRecording() {
+            if (cancelled) return null;
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED) {
+                throw new SecurityException("Microphone permission is required");
+            }
+            int minimum = AudioRecord.getMinBufferSize(RATE,
+                    AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            if (minimum <= 0) throw new IllegalStateException("Microphone format unavailable");
+            try {
+                microphone = new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, RATE,
+                        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                        Math.max(minimum, FRAME * 8));
+                if (microphone.getState() != AudioRecord.STATE_INITIALIZED) {
+                    throw new IllegalStateException("Microphone unavailable");
+                }
+                microphone.startRecording();
+                if (microphone.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw new IllegalStateException("Recording did not start");
+                }
+                return microphone;
+            } catch (SecurityException e) {
+                throw new SecurityException("Microphone permission unavailable", e);
+            }
+        }
+
+        private synchronized void cancel() {
+            cancelled = true;
+            release();
+        }
+
+        private synchronized void release() {
+            if (microphone == null) return;
+            AudioRecord record = microphone;
+            microphone = null;
+            try {
+                if (record.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) record.stop();
+            } finally {
+                record.release();
+            }
+        }
+
+        private synchronized int read(short[] frame) {
+            return microphone == null ? 0 : microphone.read(frame, 0, frame.length, AudioRecord.READ_NON_BLOCKING);
+        }
+
+        private float[] readPhrase() {
+            short[] frame = new short[FRAME];
+            float[] phrase = new float[MAX_SAMPLES];
+            float[] preRoll = new float[PRE_ROLL];
+            int used = 0;
+            int rolled = 0;
+            int voiced = 0;
+            int trailing = 0;
+            double noise = 0.003;
+            boolean started = false;
+
+            try {
+                if (startRecording() == null) return null;
+                long deadline = SystemClock.elapsedRealtime() + 12000;
+                while (!cancelled && used < MAX_SAMPLES && SystemClock.elapsedRealtime() < deadline) {
+                    int count = read(frame);
+                    if (count < 0) {
+                        if (cancelled) return null;
+                        throw new IllegalStateException("Microphone read failed");
+                    }
+                    if (count == 0) {
+                        SystemClock.sleep(12);
+                        continue;
+                    }
+                    double squares = 0;
+                    for (int i = 0; i < count; i++) {
+                        double sample = frame[i] / 32768.0;
+                        squares += sample * sample;
+                    }
+                    double rms = Math.sqrt(squares / count);
+                    boolean speaking = rms > Math.max(0.010, noise * 2.8);
+                    if (!started && !speaking) {
+                        noise = 0.97 * noise + 0.03 * rms;
+                        for (int i = 0; i < count; i++) preRoll[rolled++ % PRE_ROLL] = frame[i] / 32768f;
+                        continue;
+                    }
+                    if (!started) {
+                        int first = Math.max(0, rolled - PRE_ROLL);
+                        for (int i = first; i < rolled; i++) phrase[used++] = preRoll[i % PRE_ROLL];
+                        started = true;
+                        deadline = SystemClock.elapsedRealtime() + MAX_PHRASE_MS;
+                    }
+                    int accepted = Math.min(count, MAX_SAMPLES - used);
+                    for (int i = 0; i < accepted; i++) phrase[used++] = frame[i] / 32768f;
+                    if (speaking) {
+                        voiced += accepted;
+                        trailing = 0;
+                    } else {
+                        trailing += accepted;
+                        if (trailing >= END_SILENCE) break;
+                    }
+                }
+                // A hard phrase limit must not discard continuous speech.
+                if (cancelled || voiced < MIN_VOICE) return null;
+                return Arrays.copyOf(phrase, used - Math.max(0, trailing - RATE / 5));
+            } finally {
+                Arrays.fill(frame, (short) 0);
+                Arrays.fill(phrase, 0f);
+                Arrays.fill(preRoll, 0f);
+                release();
+            }
+        }
+    }
+}
