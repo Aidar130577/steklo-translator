@@ -59,7 +59,8 @@ final class LocalSpeech implements AutoCloseable {
     private Model commands;
     private SpeakerEmbeddingExtractor speakerEmbedding;
     private final SpeakerSlots speakers = new SpeakerSlots();
-    private Capture current;
+    private volatile Capture current;
+    private boolean closed;
 
     LocalSpeech(Context context) {
         this.context = context.getApplicationContext();
@@ -73,7 +74,11 @@ final class LocalSpeech implements AutoCloseable {
         listen("ru", true, result, failure);
     }
 
-    private void listen(String hint, boolean command, Consumer<Utterance> result, Runnable failure) {
+    private synchronized void listen(String hint, boolean command, Consumer<Utterance> result, Runnable failure) {
+        if (closed) {
+            main.post(failure);
+            return;
+        }
         stop();
         Capture capture = new Capture();
         current = capture;
@@ -227,14 +232,16 @@ final class LocalSpeech implements AutoCloseable {
         }
     }
 
-    void stop() {
+    synchronized void stop() {
         Capture capturing = current;
         current = null;
         if (capturing != null) capturing.cancel();
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
+        if (closed) return;
+        closed = true;
         stop();
         worker.execute(() -> {
             if (recognizer != null) recognizer.release();
