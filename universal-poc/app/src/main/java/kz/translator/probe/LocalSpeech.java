@@ -237,7 +237,15 @@ final class LocalSpeech implements AutoCloseable {
     synchronized void stop() {
         Capture capturing = current;
         current = null;
-        if (capturing != null) capturing.cancel();
+        if (capturing != null) {
+            try {
+                capturing.cancel();
+            } catch (RuntimeException e) {
+                // AudioRecord may already be invalidated by the OS.
+                // The capture is cancelled and detached even if release fails.
+                android.util.Log.w("LocalSpeech", "Microphone cleanup failed", e);
+            }
+        }
     }
 
     @Override
