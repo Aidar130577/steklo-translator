@@ -60,7 +60,7 @@ final class LocalSpeech implements AutoCloseable {
     private SpeakerEmbeddingExtractor speakerEmbedding;
     private final SpeakerSlots speakers = new SpeakerSlots();
     private volatile Capture current;
-    private boolean closed;
+    private volatile boolean closed;
 
     LocalSpeech(Context context) {
         this.context = context.getApplicationContext();
@@ -114,20 +114,22 @@ final class LocalSpeech implements AutoCloseable {
     void recognizePlayback(float[] samples, boolean identifySpeaker, Consumer<VideoUtterance> callback) {
         try {
             worker.execute(() -> {
-            VideoUtterance result = null;
-            try {
-                Utterance utterance = transcribe(samples, null);
-                if (utterance != null) {
-                    int speaker = identifySpeaker && samples.length >= RATE ? speakerOf(samples) : 0;
-                    result = new VideoUtterance(utterance, speaker);
+                VideoUtterance result = null;
+                try {
+                    if (!closed) {
+                        Utterance utterance = transcribe(samples, null);
+                        if (!closed && utterance != null) {
+                            int speaker = identifySpeaker && samples.length >= RATE ? speakerOf(samples) : 0;
+                            result = new VideoUtterance(utterance, speaker);
+                        }
+                    }
+                } catch (IOException | JSONException | RuntimeException | LinkageError ignored) {
+                    // No partial or failed recognition leaves the playback session.
+                } finally {
+                    Arrays.fill(samples, 0f);
                 }
-            } catch (IOException | JSONException | RuntimeException | LinkageError ignored) {
-                // No partial or failed recognition leaves the playback session.
-            } finally {
-                Arrays.fill(samples, 0f);
-            }
-            VideoUtterance output = result;
-            main.post(() -> callback.accept(output));
+                VideoUtterance output = result;
+                main.post(() -> callback.accept(closed ? null : output));
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
             Arrays.fill(samples, 0f);
