@@ -254,13 +254,28 @@ final class LocalSpeech implements AutoCloseable {
         closed = true;
         stop();
         worker.execute(() -> {
-            if (recognizer != null) recognizer.release();
-            if (kazakh != null) kazakh.close();
-            if (commands != null) commands.close();
-            if (speakerEmbedding != null) speakerEmbedding.release();
-            speakers.clear();
+            try {
+                if (recognizer != null) releaseSafely("Whisper", recognizer::release);
+                if (kazakh != null) releaseSafely("Kazakh", kazakh::close);
+                if (commands != null) releaseSafely("Commands", commands::close);
+                if (speakerEmbedding != null) releaseSafely("Speaker", speakerEmbedding::release);
+            } finally {
+                recognizer = null;
+                kazakh = null;
+                commands = null;
+                speakerEmbedding = null;
+                speakers.clear();
+            }
         });
         worker.shutdown();
+    }
+
+    private static void releaseSafely(String name, Runnable release) {
+        try {
+            release.run();
+        } catch (RuntimeException | LinkageError e) {
+            android.util.Log.w("LocalSpeech", name + " cleanup failed", e);
+        }
     }
 
     private final class Capture {
