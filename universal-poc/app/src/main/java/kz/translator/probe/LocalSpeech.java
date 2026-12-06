@@ -106,7 +106,7 @@ final class LocalSpeech implements AutoCloseable {
                     if (current == capture) failure.run();
                 });
             } finally {
-                capture.release();
+                releaseSafely("Microphone", capture::release);
             }
         });
     }
