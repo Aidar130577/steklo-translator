@@ -111,7 +111,15 @@ final class LocalSpeech implements AutoCloseable {
         });
     }
 
+    // Bound retained playback audio even if the producer outruns local ASR.
+    private final java.util.concurrent.Semaphore playbackSlots = new java.util.concurrent.Semaphore(2);
+
     void recognizePlayback(float[] samples, boolean identifySpeaker, Consumer<VideoUtterance> callback) {
+        if (closed || !playbackSlots.tryAcquire()) {
+            Arrays.fill(samples, 0f);
+            main.post(() -> callback.accept(null));
+            return;
+        }
         try {
             worker.execute(() -> {
                 VideoUtterance result = null;
@@ -127,11 +135,13 @@ final class LocalSpeech implements AutoCloseable {
                     // No partial or failed recognition leaves the playback session.
                 } finally {
                     Arrays.fill(samples, 0f);
+                    playbackSlots.release();
                 }
                 VideoUtterance output = result;
                 main.post(() -> callback.accept(closed ? null : output));
             });
         } catch (java.util.concurrent.RejectedExecutionException e) {
+            playbackSlots.release();
             Arrays.fill(samples, 0f);
             main.post(() -> callback.accept(null));
         }
