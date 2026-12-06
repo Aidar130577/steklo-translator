@@ -107,7 +107,8 @@ final class LocalSpeech implements AutoCloseable {
     }
 
     void recognizePlayback(float[] samples, boolean identifySpeaker, Consumer<VideoUtterance> callback) {
-        worker.execute(() -> {
+        try {
+            worker.execute(() -> {
             VideoUtterance result = null;
             try {
                 Utterance utterance = transcribe(samples, null);
@@ -122,7 +123,11 @@ final class LocalSpeech implements AutoCloseable {
             }
             VideoUtterance output = result;
             main.post(() -> callback.accept(output));
-        });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            Arrays.fill(samples, 0f);
+            main.post(() -> callback.accept(null));
+        }
     }
 
     private int speakerOf(float[] samples) {
