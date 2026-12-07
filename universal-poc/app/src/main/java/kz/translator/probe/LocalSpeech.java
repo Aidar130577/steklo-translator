@@ -119,7 +119,8 @@ final class LocalSpeech implements AutoCloseable {
     // Bound retained playback audio even if the producer outruns local ASR.
     private final java.util.concurrent.Semaphore playbackSlots = new java.util.concurrent.Semaphore(2);
 
-    void recognizePlayback(float[] samples, boolean identifySpeaker, Consumer<VideoUtterance> callback) {
+    // Serialize submission with close(): no playback task may enter after model cleanup is queued.
+    synchronized void recognizePlayback(float[] samples, boolean identifySpeaker, Consumer<VideoUtterance> callback) {
         if (closed || samples.length == 0 || samples.length > MAX_SAMPLES || !playbackSlots.tryAcquire()) {
             Arrays.fill(samples, 0f);
             main.post(() -> callback.accept(null));
