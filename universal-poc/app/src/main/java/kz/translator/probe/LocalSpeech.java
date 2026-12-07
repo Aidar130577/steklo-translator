@@ -25,8 +25,9 @@ import org.json.JSONObject;
 import org.vosk.Model;
 import org.vosk.Recognizer;
 import org.vosk.android.StorageService;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
 import kz.translator.core.DialogueLanguages;
@@ -53,7 +54,9 @@ final class LocalSpeech implements AutoCloseable {
 
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 0L,
+            TimeUnit.MILLISECONDS, new LinkedBlockingQueue<>());
+    private Runnable pendingCapture;
     private OfflineRecognizer recognizer;
     private Model kazakh;
     private Model commands;
@@ -82,7 +85,7 @@ final class LocalSpeech implements AutoCloseable {
         stop();
         Capture capture = new Capture();
         current = capture;
-        worker.execute(() -> {
+        Runnable task = () -> {
             try {
                 if (capture.cancelled) return;
                 float[] audio = capture.readPhrase();
@@ -108,7 +111,9 @@ final class LocalSpeech implements AutoCloseable {
             } finally {
                 releaseSafely("Microphone", capture::release);
             }
-        });
+        };
+        pendingCapture = task;
+        worker.execute(task);
     }
 
     // Bound retained playback audio even if the producer outruns local ASR.
@@ -247,6 +252,10 @@ final class LocalSpeech implements AutoCloseable {
     synchronized void stop() {
         Capture capturing = current;
         current = null;
+        if (pendingCapture != null) {
+            worker.remove(pendingCapture);
+            pendingCapture = null;
+        }
         if (capturing != null) {
             try {
                 capturing.cancel();
