@@ -411,7 +411,8 @@ final class LocalSpeech implements AutoCloseable {
                 Arrays.fill(frame, (short) 0);
                 Arrays.fill(phrase, 0f);
                 Arrays.fill(preRoll, 0f);
-                release();
+                // A failed final cleanup must not discard an already allocated audio copy.
+                releaseSafely("Microphone", this::release);
             }
         }
     }
