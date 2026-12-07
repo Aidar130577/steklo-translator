@@ -115,7 +115,7 @@ final class LocalSpeech implements AutoCloseable {
     private final java.util.concurrent.Semaphore playbackSlots = new java.util.concurrent.Semaphore(2);
 
     void recognizePlayback(float[] samples, boolean identifySpeaker, Consumer<VideoUtterance> callback) {
-        if (closed || !playbackSlots.tryAcquire()) {
+        if (closed || samples.length == 0 || samples.length > MAX_SAMPLES || !playbackSlots.tryAcquire()) {
             Arrays.fill(samples, 0f);
             main.post(() -> callback.accept(null));
             return;
