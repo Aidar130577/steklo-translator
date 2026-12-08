@@ -37,13 +37,14 @@ jobs:
       - name: Java dialogue regression
         run: |
           mkdir -p "$RUNNER_TEMP/dialogue-tests"
-          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/dialogue-tests" src/kz/translator/core/*.java tests/kz/translator/core/*.java
+          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/dialogue-tests" src/kz/translator/core/*.java app/src/main/java/kz/translator/core/ModelIntegrity.java tests/kz/translator/core/*.java
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueSessionTest
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialoguePipelineTest
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueLanguagesTest
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.PlaybackSegmentsTest
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.SpeakerSlotsTest
           java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.TradeTextTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.ModelIntegrityTest
       - name: Android SDK
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
