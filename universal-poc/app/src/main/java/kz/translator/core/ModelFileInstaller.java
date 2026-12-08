@@ -11,7 +11,7 @@ public final class ModelFileInstaller {
   try {
    try(FileOutputStream out=new FileOutputStream(tmp.toFile())) {
     byte[] b=new byte[65536]; long left=size;
-    while(left>0){int n=input.read(b,0,(int)Math.min(left,b.length)); if(n<=0)throw new IOException("Incomplete model"); out.write(b,0,n); left-=n;}
+    while(left>0){int n=input.read(b,0,(int)Math.min(left,b.length)); if(n<0)throw new IOException("Incomplete model"); if(n==0){int single=input.read(); if(single<0)throw new IOException("Incomplete model"); out.write(single); left--; continue;} out.write(b,0,n); left-=n;}
     if(input.read()!=-1)throw new IOException("Oversized model");
     out.getFD().sync();
    }
