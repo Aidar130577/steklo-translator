@@ -19,7 +19,13 @@ public final class ModelIntegrity {
         while (remaining > 0) {
             int n = input.read(buffer, 0, (int)Math.min(buffer.length, remaining));
             if (n < 0) return false;
-            if (n == 0) throw new IOException("Model stream made no progress");
+            if (n == 0) {
+                int single = input.read();
+                if (single < 0) return false;
+                digest.update((byte) single);
+                remaining--;
+                continue;
+            }
             digest.update(buffer, 0, n);
             remaining -= n;
         }
