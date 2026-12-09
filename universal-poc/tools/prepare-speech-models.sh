@@ -2,6 +2,11 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# Bound stalled downloads; retry only within curl’s retry budget.
+# Large model transfers retain a generous per-attempt timeout.
+function curl() {
+  command curl --connect-timeout 30 --max-time 900 --retry-max-time 1800 "$@"
+}
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
 curl --fail --silent --show-error --location --retry 3 \
