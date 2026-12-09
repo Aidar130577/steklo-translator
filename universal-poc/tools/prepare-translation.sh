@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Bound network stalls in the translation preparation subprocess as well.
+function curl() {
+  command curl --connect-timeout 30 --max-time 900 --retry-max-time 1800 "$@"
+}
 output="${1:?asset directory required}"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
@@ -8,7 +12,7 @@ printf '%s  %s\n' '1d7075ace6b91eb508c517d688aae91f28d541722bfca71cd7adf78ccd5d6
 mkdir -p build/llama.cpp "$output"
 tar -xzf "$scratch/llama.tar.gz" --strip-components=1 -C build/llama.cpp
 cp build/llama.cpp/LICENSE "$output/llama.cpp-LICENSE.txt"
-python3 -m pip install --quiet --target "$scratch/python" sentencepiece==0.2.1
+python3 -m pip install --timeout 30 --retries 3 --quiet --target "$scratch/python" sentencepiece==0.2.1
 while read -r pair name hash url; do
   curl -fsSL --retry 3 "$url" -o "$scratch/$pair-$name"
   printf '%s  %s\n' "$hash" "$scratch/$pair-$name" | sha256sum -c
