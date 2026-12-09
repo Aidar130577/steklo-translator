@@ -28,8 +28,10 @@ b6d6bfe6195c866805bd18b1f56723e4d2ba4866e81df1481006d0c5704fda4f  vosk-kz.zip
 SUMS
 )
 output=build/whisper
+mkdir -p "$output"
+# Rebuild generated assets to avoid obsolete files from previous builds.
+rm -rf -- "$output/assets"
 mkdir -p "$output/assets"
-rm -f -- "$output/assets/nllb-tokenizer.json" "$output/assets/nllb-NOTICE.txt"
 mv "$scratch/sherpa.aar" "$output/sherpa.aar"
 tar -xjf "$scratch/whisper.tar.bz2" -C "$output/assets" --strip-components=1 \
   sherpa-onnx-whisper-base/base-encoder.int8.onnx \
