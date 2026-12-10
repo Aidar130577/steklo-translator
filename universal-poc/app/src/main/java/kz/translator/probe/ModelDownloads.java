@@ -78,13 +78,18 @@ final class ModelDownloads {
     }
 
     /** Call on a worker thread; a successful DownloadManager status alone is not trust. */
-    synchronized boolean verifyCompleted(String key, long expectedBytes, String sha256)
+    boolean verifyCompleted(String key, long expectedBytes, String sha256)
             throws java.io.IOException {
         Status current = status(key);
         if (current == null || current.stage() != DownloadManager.STATUS_SUCCESSFUL
                 || current.file() == null) return false;
         try (java.io.InputStream input = context.getContentResolver().openInputStream(current.file())) {
-            return input != null && ModelIntegrity.verify(input, expectedBytes, sha256);
+            if (input == null || !ModelIntegrity.verify(input, expectedBytes, sha256)) return false;
+            synchronized (this) {
+                Status latest = status(key);
+                return latest != null && latest.id() == current.id()
+                        && latest.stage() == DownloadManager.STATUS_SUCCESSFUL;
+            }
         }
     }
 
