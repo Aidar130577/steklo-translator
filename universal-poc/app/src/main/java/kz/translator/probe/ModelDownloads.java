@@ -84,7 +84,25 @@ final class ModelDownloads {
         if (current == null || current.stage() != DownloadManager.STATUS_SUCCESSFUL
                 || current.file() == null) return false;
         try (java.io.InputStream input = context.getContentResolver().openInputStream(current.file())) {
-            if (input == null || !ModelIntegrity.verify(input, expectedBytes, sha256)) return false;
+            if (input == null || !ModelIntegrity.verify(new java.io.FilterInputStream(input) {
+                private void checkCurrent() throws java.io.InterruptedIOException {
+                    if (Thread.currentThread().isInterrupted()
+                            || state.getLong(key, -1) != current.id()) {
+                        throw new java.io.InterruptedIOException("Model verification cancelled");
+                    }
+                }
+
+                @Override public int read(byte[] buffer, int offset, int length)
+                        throws java.io.IOException {
+                    checkCurrent();
+                    return in.read(buffer, offset, length);
+                }
+
+                @Override public int read() throws java.io.IOException {
+                    checkCurrent();
+                    return in.read();
+                }
+            }, expectedBytes, sha256)) return false;
             synchronized (this) {
                 Status latest = status(key);
                 return latest != null && latest.id() == current.id()
