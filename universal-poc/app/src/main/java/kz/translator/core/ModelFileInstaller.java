@@ -22,7 +22,10 @@ public final class ModelFileInstaller {
     if(input.read()!=-1)throw new IOException("Oversized model");
     out.getFD().sync();
    }
-   try(InputStream check=Files.newInputStream(tmp)){if(!ModelIntegrity.verify(check,size,sha))throw new IOException("Model digest mismatch");}
+   try(InputStream check=new FilterInputStream(Files.newInputStream(tmp)) {
+    @Override public int read() throws IOException {checkCancelled(cancelled); return super.read();}
+    @Override public int read(byte[] b,int off,int len) throws IOException {checkCancelled(cancelled); return super.read(b,off,len);}
+   }){if(!ModelIntegrity.verify(check,size,sha))throw new IOException("Model digest mismatch");}
    checkCancelled(cancelled);
    Files.move(tmp,absolute,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
   } finally {Files.deleteIfExists(tmp);}
