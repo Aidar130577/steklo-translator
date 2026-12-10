@@ -19,6 +19,14 @@ public final class ModelFileInstallerTest {
     if(!rejected || !Arrays.equals(old,Files.readAllBytes(target)))throw new AssertionError("rollback");
     try(java.util.stream.Stream<Path> paths=Files.list(dir)){if(paths.count()!=1)throw new AssertionError("temporary leak");}
    }
+   for(int stopAt:new int[]{1,3,4}) {
+    java.util.concurrent.atomic.AtomicInteger checks=new java.util.concurrent.atomic.AtomicInteger();
+    boolean cancelled=false;
+    try {ModelFileInstaller.install(new ByteArrayInputStream(good),target,3,hash.toString(),()->checks.incrementAndGet()>=stopAt);}
+    catch(InterruptedIOException expected){cancelled=true;}
+    if(!cancelled || !Arrays.equals(old,Files.readAllBytes(target)))throw new AssertionError("cancel rollback "+stopAt);
+    try(java.util.stream.Stream<Path> paths=Files.list(dir)){if(paths.count()!=1)throw new AssertionError("cancel temporary leak");}
+   }
    ModelFileInstaller.install(new ByteArrayInputStream(good),target,3,hash.toString());
    if(!Arrays.equals(good,Files.readAllBytes(target)))throw new AssertionError("activation");
    System.out.println("ModelFileInstallerTest PASS");
