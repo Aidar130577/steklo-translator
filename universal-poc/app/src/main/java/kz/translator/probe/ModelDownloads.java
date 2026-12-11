@@ -32,7 +32,7 @@ final class ModelDownloads {
         if (filename == null || !filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
             throw new IllegalArgumentException("Invalid model filename");
         }
-        if (key == null || key.isBlank()) {
+        if (key == null || key.trim().isEmpty()) {
             throw new IllegalArgumentException("Invalid model key");
         }
         if (manager == null) {
