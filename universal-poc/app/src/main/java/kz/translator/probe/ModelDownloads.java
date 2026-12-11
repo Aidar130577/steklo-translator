@@ -117,10 +117,11 @@ final class ModelDownloads {
 
     synchronized void remove(String key, long id) {
         if (id == state.getLong(key, -1)) {
-            if (manager != null) manager.remove(id);
             if (!state.edit().remove(key).commit()) {
                 throw new IllegalStateException("Download state unavailable");
             }
+            // Invalidate the verification token before removing the system download.
+            if (manager != null) manager.remove(id);
         }
     }
 
