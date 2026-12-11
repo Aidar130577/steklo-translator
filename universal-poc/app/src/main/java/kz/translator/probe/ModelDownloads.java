@@ -29,7 +29,7 @@ final class ModelDownloads {
                 || Uri.parse(url).getHost() == null || Uri.parse(url).getUserInfo() != null) {
             throw new IllegalArgumentException("HTTPS required");
         }
-        if (filename == null || !filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
+        if (filename == null || filename.length() > 200 || !filename.matches("[A-Za-z0-9][A-Za-z0-9._-]*")) {
             throw new IllegalArgumentException("Invalid model filename");
         }
         if (key == null || key.trim().isEmpty()) {
