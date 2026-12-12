@@ -1,0 +1,146 @@
+name: Universal diagnostic APK
+on:
+  pull_request:
+    branches: [main]
+    paths: ['universal-poc/**', '.github/workflows/universal-probe.yml']
+  push:
+    branches: [feature/universal-translator-v01]
+    paths: ['universal-poc/**', '.github/workflows/universal-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: universal-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.event_name == 'push' || (github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/universal-translator-v01')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: universal-poc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Verify checked-out source
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Java dialogue regression
+        run: |
+          mkdir -p "$RUNNER_TEMP/dialogue-tests"
+          javac --release 17 -encoding UTF-8 -d "$RUNNER_TEMP/dialogue-tests" src/kz/translator/core/*.java app/src/main/java/kz/translator/core/ModelIntegrity.java app/src/main/java/kz/translator/core/ModelFileInstaller.java tests/kz/translator/core/*.java
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueSessionTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialoguePipelineTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.DialogueLanguagesTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.PlaybackSegmentsTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.SpeakerSlotsTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.TradeTextTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.ModelIntegrityTest
+          java -cp "$RUNNER_TEMP/dialogue-tests" kz.translator.core.ModelFileInstallerTest
+      - name: Android SDK
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$sdk/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          fi
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.3.13750724' 'cmake;3.22.1'
+      - name: Prepare local speech engines and weights
+        run: bash tools/prepare-speech-models.sh
+      - name: Build Android APK
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Verify signature and record provenance
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          contents="$(unzip -Z1 "$apk")"
+          if [[ "${contents,,}" == *nllb* ]]; then
+            echo "Unexpected NLLB asset in commercial APK" >&2
+            exit 1
+          fi
+          for abi in arm64-v8a x86_64; do
+            grep -Fx "lib/$abi/libkazrush.so" <<< "$contents"
+          done
+          cd app/build/outputs/apk/debug
+          sha256sum app-debug.apk | tee SHA256SUMS
+          git rev-parse HEAD > COMMIT.txt
+      - name: Android lint
+        run: |
+          if gradle --no-daemon :app:lintDebug; then
+            exit 0
+          else
+            status=$?
+            report=app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
+            if [[ -f "$report" ]]; then
+              cat "$report"
+            fi
+            exit "$status"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: universal-probe-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            universal-poc/app/build/outputs/apk/debug/app-debug.apk
+            universal-poc/app/build/outputs/apk/debug/SHA256SUMS
+            universal-poc/app/build/outputs/apk/debug/COMMIT.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build and verify ARM64 device APK
+        run: |
+          universal=app/build/outputs/apk/debug/app-debug.apk
+          universal_size=$(stat -c%s "$universal")
+          gradle --no-daemon -PdeviceApks :app:assembleDebug
+          apk=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          test -f "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          contents="$(unzip -Z1 "$apk")"
+          grep -Fx 'lib/arm64-v8a/libkazrush.so' <<< "$contents"
+          if grep -E '^lib/(x86_64|x86|armeabi-v7a)/' <<< "$contents"; then exit 1; fi
+          mkdir -p build/device-artifact
+          cp "$apk" build/device-artifact/
+          cd build/device-artifact
+          sha256sum app-arm64-v8a-debug.apk > SHA256SUMS
+          git rev-parse HEAD > COMMIT.txt
+          device_size=$(stat -c%s app-arm64-v8a-debug.apk)
+          printf 'universal_bytes=%s\narm64_bytes=%s\n' "$universal_size" "$device_size" | tee SIZE.txt
+          test "$device_size" -lt "$universal_size"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-probe-${{ github.event.pull_request.head.sha || github.sha }}
+          path: universal-poc/build/device-artifact/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Verify reduced Whisper APK
+        run: |
+          full_size=$(stat -c%s build/device-artifact/app-arm64-v8a-debug.apk)
+          gradle --no-daemon -PdeviceApks -PexternalWhisper :app:assembleDebug
+          apk=app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          contents="$(unzip -Z1 "$apk")"
+          for model in base-encoder.int8.onnx base-decoder.int8.onnx base-tokens.txt; do
+            if grep -Fx "assets/$model" <<< "$contents"; then exit 1; fi
+          done
+          grep -Fx 'assets/campplus.onnx' <<< "$contents"
+          reduced_size=$(stat -c%s "$apk")
+          test "$reduced_size" -lt "$full_size"
+          printf 'full_bytes=%s\nreduced_bytes=%s\n' "$full_size" "$reduced_size"
+      - name: Restore universal APK for emulator tests
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Download pinned commercial test models
+        run: python3 tools/fetch-translation-fixtures.py "$RUNNER_TEMP/commercial-fixtures"
+      - name: Android 14 offline install, UI and native translation tests
+        run: ANDROID_TEST_MODELS="$RUNNER_TEMP/commercial-fixtures" bash tools/smoke-android.sh
+      - name: Android 13 offline install and launcher smoke test
+        env:
+          ANDROID_API: '33'
+        run: bash tools/smoke-android.sh

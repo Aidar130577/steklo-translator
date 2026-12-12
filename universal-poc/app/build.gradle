@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' version '8.7.3' }
+android {
+ androidResources { noCompress += "onnx" }
+ namespace 'kz.translator.probe'
+ ndkVersion '27.3.13750724'
+ externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
+ compileSdk 35
+ defaultConfig.ndk.abiFilters.addAll(["arm64-v8a", "x86_64"])
+ // Keep the universal APK for existing CI; optionally produce smaller device-specific APKs.
+ if (project.hasProperty("deviceApks")) {
+  splits { abi { enable true; reset(); include "arm64-v8a", "x86_64"; universalApk true } }
+ }
+ packaging { jniLibs { excludes += "lib/x86/**" } }
+ defaultConfig { applicationId 'kz.translator.dialogue.v04'; minSdk 29; targetSdk 35; versionCode 5; versionName '0.4.0' }
+ defaultConfig.testInstrumentationRunner "kz.translator.probe.CommercialInstrumentation"
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ sourceSets { main.java.srcDirs += ['../android-src','../src'] }
+ // Experimental packaging only: keep full APK as the default until external ASR installation is integrated.
+ def speechAssets = rootProject.file("build/whisper/assets")
+ if (project.hasProperty("externalWhisper")) {
+  def reducedAssets = tasks.register("prepareReducedSpeechAssets", Sync) {
+   from(speechAssets) {
+    exclude "base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt"
+   }
+   into(layout.buildDirectory.dir("generated/reducedSpeechAssets"))
+  }
+  sourceSets.main.assets.srcDir(reducedAssets.map { it.destinationDir })
+  tasks.named("preBuild").configure { dependsOn(reducedAssets) }
+ } else {
+  sourceSets.main.assets.srcDir(speechAssets)
+ }
+}
+
+dependencies {
+ implementation "com.google.mlkit:text-recognition-chinese:16.0.1"
+ implementation "com.microsoft.onnxruntime:onnxruntime-android:1.22.0"
+ implementation files(rootProject.file("build/whisper/sherpa.aar"))
+ implementation "com.alphacephei:vosk-android:0.3.75"
+ implementation "org.jetbrains.kotlin:kotlin-stdlib:2.1.20"
+}
