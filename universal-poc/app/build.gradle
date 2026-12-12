@@ -15,7 +15,20 @@ android {
  defaultConfig.testInstrumentationRunner "kz.translator.probe.CommercialInstrumentation"
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
  sourceSets { main.java.srcDirs += ['../android-src','../src'] }
- sourceSets.main.assets.srcDir(rootProject.file("build/whisper/assets"))
+ // Experimental packaging only: keep full APK as the default until external ASR installation is integrated.
+ def speechAssets = rootProject.file("build/whisper/assets")
+ if (project.hasProperty("externalWhisper")) {
+  def reducedAssets = tasks.register("prepareReducedSpeechAssets", Sync) {
+   from(speechAssets) {
+    exclude "base-encoder.int8.onnx", "base-decoder.int8.onnx", "base-tokens.txt"
+   }
+   into(layout.buildDirectory.dir("generated/reducedSpeechAssets"))
+  }
+  sourceSets.main.assets.srcDir(reducedAssets.map { it.destinationDir })
+  tasks.named("preBuild").configure { dependsOn(reducedAssets) }
+ } else {
+  sourceSets.main.assets.srcDir(speechAssets)
+ }
 }
 
 dependencies {
